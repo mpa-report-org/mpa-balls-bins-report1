@@ -1,0 +1,7 @@
+# Large synthetic bins (10^7 .. 10^9 bits, up to 125 MB each) are regenerated
+# locally with data/generate_synthetic.py; only the small tier is committed.
+data/synthetic/*
+!data/synthetic/small/
+
+__pycache__/
+*.pyc
