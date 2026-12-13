@@ -148,15 +148,23 @@ def fig_undersampling_hist():
         return
     raw = raw[raw["K"] == raw["K"].min()]
     fig, ax = plt.subplots(figsize=(4.8, 3.0))
-    for v in ["exact_wr", "bern_ht"]:
-        d = raw[raw["variant"] == v]
-        ax.hist(d["sample_size"] / d["s"], bins=30, color=VCOL[v], alpha=0.55, label=v, edgecolor="white", linewidth=0.5)
-    ax.axvline(1, color="#555555", lw=0.8)
-    short = (raw[raw["variant"] == "bern_ht"]["sample_size"] < raw[raw["variant"] == "bern_ht"]["s"]).mean()
+    b = raw[raw["variant"] == "bern_ht"]
+    rel = b["sample_size"] / b["s"]
+    lim = max(abs(rel - 1).max(), 1e-3) * 1.15
+    edges = np.linspace(1 - lim, 1 + lim, 31)
+    ax.hist(rel, bins=edges, color=VCOL["bern_ht"], label="bern_ht (Alg. 2): |A| ~ Bin(n, s/n)",
+            edgecolor="white", linewidth=0.5)
+    # exact-s variants all sit at exactly 1: draw as a single reference line, not a 200-trial spike
+    ax.axvline(1, color=VCOL["exact_wr"], lw=2.0, label="exact_wr: |A| = s in every trial")
+    sd = np.sqrt(b["s"].iloc[0] * (1 - b["s"].iloc[0] / b["n"].iloc[0])) / b["s"].iloc[0]
+    xs = np.linspace(1 - lim, 1 + lim, 200)
+    ax.plot(xs, len(rel) * (edges[1] - edges[0]) * np.exp(-0.5 * ((xs - 1) / sd) ** 2) / (sd * np.sqrt(2 * np.pi)),
+            color=TEXT, lw=1.0, ls="--", label="normal approx. of Bin(n, s/n)")
+    short = (rel < 1).mean()
     ax.set_xlabel("realised sample size |A| / s")
     ax.set_ylabel("trials")
-    ax.set_title(f"Algorithm 2 sample size is random: |A| < s in {short:.0%} of trials (n = 1e6)")
-    ax.legend(frameon=False)
+    ax.set_title(f"|A| < s in {short:.0%} of trials (n = 1e6, K/n = {b['K'].iloc[0] / b['n'].iloc[0]:g}, 200 trials)")
+    ax.legend(frameon=False, fontsize=7, loc="upper left")
     _save(fig, "undersampling_hist")
 
 
@@ -168,7 +176,10 @@ def fig_main():
     fig, axes = plt.subplots(1, len(dens), figsize=(3.3 * len(dens), 3.0), sharey=True)
     for ax, de in zip(np.atleast_1d(axes), dens):
         d = df[df["density"] == de]
-        _variant_lines(ax, d, "n", "mean_rel_err")
+        # error 0 (Bernoulli variants keep every bit when s >= n) cannot sit on a log axis:
+        # break the line there instead of drawing it down to -inf
+        _variant_lines(ax, d.assign(mean_rel_err=d["mean_rel_err"].where(d["mean_rel_err"] > 0)),
+                       "n", "mean_rel_err")
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.axhline(0.2, color="#999999", lw=0.8, ls=":")
@@ -179,7 +190,8 @@ def fig_main():
         ax.set_xlabel("input size n (log)")
     np.atleast_1d(axes)[0].set_ylabel("mean relative error (log)")
     np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=7)
-    fig.suptitle("Error at s = s_theory vs n (grey: s_theory >= n, s capped at n)")
+    fig.suptitle("Error at s = s_theory vs n (grey: s_theory >= n, s capped at n; "
+                 "Bernoulli variants exact there, not drawn)")
     _save(fig, "main_error_vs_n")
 
 
@@ -192,7 +204,8 @@ def fig_density():
     for ax, r in zip(np.atleast_1d(axes), ratios):
         _variant_lines(ax, df[df["ratio"] == r], "density", "success_rate", "success_ci_lo", "success_ci_hi")
         ax.axvline(0.1, color="#555555", lw=0.8, ls="--")
-        ax.text(0.1, 0.02, " promise t", color="#555555", fontsize=7)
+        ax.text(0.1, 0.02, " promise t", color="#555555", fontsize=7,
+                transform=ax.get_xaxis_transform())
         ax.set_xscale("log")
         ax.set_xlabel("true density K/n (log)")
         ax.set_title(f"s = {r:g} x s_theory")
@@ -329,8 +342,34 @@ def fig_performance():
         _save(fig, "weak_scaling")
 
 
+def fig_data_layouts():
+    """Illustration of the four input placements (small n so single bits are visible)."""
+    from . import data_generator as dg
+    n, z, K = 480, 8, 96
+    cases = [("random", "balanced"), ("random", "skewed"), ("clustered", "balanced"), ("clustered", "skewed")]
+    fig, axes = plt.subplots(len(cases), 1, figsize=(7.0, 2.9))
+    for ax, (lay, bal) in zip(axes, cases):
+        plan = dg.make_plan(n, K=K, z=z, layout=lay, balance=bal, data_seed=3)
+        x0 = 0
+        for pid, n_i, k_i, packed in dg.build_local(plan):
+            bits = np.unpackbits(packed, bitorder="little")[:n_i]
+            ax.bar(np.arange(x0, x0 + n_i), np.ones(n_i), width=1.0,
+                   color=np.where(bits == 1, PALETTE[0], "#e8e8e8"), linewidth=0)
+            ax.axvline(x0 - 0.5, color=TEXT, lw=1.2)
+            x0 += n_i
+        ax.set_xlim(-0.5, n - 0.5)
+        ax.set_yticks([])
+        ax.set_xticks([])
+        ax.grid(False)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        ax.set_ylabel(f"{lay}\n{bal}", rotation=0, ha="right", va="center", fontsize=7.5)
+    axes[-1].set_xlabel(f"bit position (n = {n}, K = {K}, z = {z} machines; black lines = machine boundaries, blue = 1)")
+    _save(fig, "data_layouts")
+
+
 def main():
-    for f in [fig_main, fig_sweep, fig_machines, fig_undersampling_hist, fig_density, fig_layout, fig_performance]:
+    for f in [fig_data_layouts, fig_main, fig_sweep, fig_machines, fig_undersampling_hist, fig_density, fig_layout, fig_performance]:
         try:
             f()
         except Exception as e:  # keep going: one missing column should not kill every figure

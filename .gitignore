@@ -17,3 +17,11 @@ derby.log
 # generated experiment data: per-trial dumps and locally generated input bins
 results/raw/
 data/generated/
+
+# LaTeX build artefacts
+report/*.aux
+report/*.fdb_latexmk
+report/*.fls
+report/*.log
+report/*.out
+report/*.synctex.gz

@@ -1,0 +1,618 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/figures/}}
+
+\newcommand{\V}[1]{\texttt{#1}}
+\newcommand{\st}{s_{\mathrm{th}}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Khat}{\widehat{K}}
+
+\title{Counting Ones with a Sampling Estimator in the MPC Model:\\
+Accuracy, Undersampling across Machines, and PySpark Performance}
+\author{Muhammad Rafiq (1924214) \and [Partner name (student ID)]}
+\date{2IMA35 Massively Parallel Algorithms --- Report 1 --- December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We implement the sampling estimator for the number of ones $K$ in a bin of $n$ bits from
+Lecture~3 \cite{lecture3} as a PySpark program in which every machine samples its own
+bits. We test the guarantee $\Pr[(1-\varepsilon)K\le\Khat\le(1+\varepsilon)K]\ge 1-1/n^2$
+for $s=9\ln n/(t\varepsilon^2)$ with 200 independent trials per setting, for
+$n=10^3$ to $10^9$. Because machines cannot coordinate, the parallel sample size is random
+and often smaller than $s$. We therefore compare seven ways of sampling across machines,
+including the lecture's own oversample-then-subsample fix. At $s=\st$ every variant
+succeeded in 200/200 trials for $n\ge 10^4$. Success only degrades at about
+$0.05\,\st$, closely matching exact binomial predictions, so the Chernoff-based size is
+2--25$\times$ larger than needed. Bernoulli sampling is short of $s$ in about half of all
+runs but stays unbiased. Fixed per-machine quotas, by contrast, become biased by up to
+$-100\%$ as the number of machines grows or when data are placed unevenly. On a 4-core laptop the
+estimator is bound by framework overhead: one execution costs about 1.3\,s on 8 cores at
+$n=10^9$, of which only milliseconds are sampling.
+\end{abstract}
+
+\section{Introduction}
+
+Counting the ones in a large bit vector is the core of frequency, density and selectivity
+estimation. When the vector is spread over many machines, an exact count reads every
+bit. Lecture~3 \cite{lecture3} shows that under the promise $K\ge tn$ a uniform sample of
+$s=9\ln n/(t\varepsilon^2)$ bits suffices for a $(1\pm\varepsilon)$-approximation with
+probability at least $1-1/n^2$, independent of $n$ apart from the logarithm. It also gives a
+parallel version (\textsc{ParallelEstimator}), in which every machine keeps each local bit
+independently with probability $p=s/n$.
+
+\paragraph{Research question.} Following the project brief \cite{brief}: \emph{how do the
+empirical accuracy, sample complexity and parallel performance of the sampling estimator in
+PySpark compare with the theoretical predictions of the lecture?} We add one question
+that the lecture raises (p.~4) but does not test: \emph{what does the multi-machine sampling
+step do to accuracy?} The total parallel sample is random rather than exactly $s$, and naive
+fixes, such as giving every machine a quota of $s/z$, round down and ignore unequal
+machine sizes.
+
+\paragraph{Expectations.} We expected (i) success rates at or near 100\% at $s=\st$,
+because the bound is a worst case over all inputs satisfying the promise; (ii) the Bernoulli
+sample size to fall below $s$ in about half of the runs without introducing bias; and
+(iii) poor speedup for the sampling steps, because their local work, $O(s/p)$, is tiny
+compared with Spark's per-task cost.
+
+\paragraph{Contributions.} A PySpark implementation with distributed, seeded input
+generation, seven sampling variants and per-trial reproducible randomness; 1{,}680
+accuracy settings of 200 trials each (336{,}000 estimator runs; all seven variants on every
+ablation axis); and 910 measured (plus 182 warm-up) executions on 1, 2, 4 and 8 cores with phase timings, shuffle bytes and memory. Code,
+raw summaries and figures are in the project repository (\texttt{README.md} describes how
+to reproduce everything).
+
+\section{Data sets and experiments}
+
+\subsection{The estimator and its guarantee (from Lecture 3)}\label{sec:theory}
+
+Let $b_1,\dots,b_n\in\{0,1\}$, $K=\sum_i b_i\ge tn$. \textsc{Estimator}
+(Algorithm~1 in \cite{lecture3}) draws $s$ positions uniformly \emph{with replacement}, counts
+the ones $X$ among them, and reports $\Khat=nX/s$. Each draw is a 1 with probability $K/n$, so
+$\E[X]=sK/n$ and $\E[\Khat]=K$: the estimator is unbiased. $X$ is a sum of $s$ independent
+Bernoulli$(K/n)$ variables, so the multiplicative Chernoff bound gives
+\[
+\Pr\bigl[|\Khat-K|>\varepsilon K\bigr]=\Pr\bigl[|X-\E X|>\varepsilon\E X\bigr]
+\le 2\exp\!\left(-\tfrac{\varepsilon^2\E X}{3}\right)\le 2\exp\!\left(-\tfrac{\varepsilon^2 st}{3}\right),
+\]
+using $\E X\ge st$. Requiring this to be at most $1/n^2$ gives
+$s\ge 3(\ln 2+2\ln n)/(t\varepsilon^2)$, which the lecture simplifies, using $\ln 2\le\ln n$, to
+\begin{equation}
+\st = \frac{9\ln n}{t\,\varepsilon^2}.\label{eq:s}
+\end{equation}
+We do not re-prove this; see \cite{lecture3}, pp.~2--3. Three sources of slack are visible
+in the derivation and matter for our results: the Chernoff bound itself; the simplification
+$\ln 2\le\ln n$, a factor $9\ln n/(3\ln 2+6\ln n)\approx1.46$ at $n=10^6$; and replacing the
+true density $K/n$ by its lower bound $t$.
+
+For $t=0.1$ and $\varepsilon=0.2$, Eq.~\eqref{eq:s} gives $\st=25{,}905$; $31{,}085$;
+$36{,}266$; $41{,}447$; $46{,}628$ for $n=10^5$, $10^6$, $10^7$, $10^8$, $10^9$, i.e.\ a sampling
+fraction $q=s/n$ from $0.26$ down to $4.7\cdot10^{-5}$. For $n\le 10^4$, $\st>n$: the sample
+would be larger than the input.
+
+\subsection{The MPC algorithm and the undersampling problem}
+
+\paragraph{Model.} $p$ machines, each with local memory $S$; the $n$ bits are spread so
+that machine $i$ holds $n_i\approx n/p$ of them (we write $z$ for the number of data
+partitions, which can differ from the number of cores $p$). \textsc{ParallelEstimator}
+(Algorithm~2 in \cite{lecture3}) lets each machine keep each local bit independently with
+probability $p_s=s/n$, sends the kept set $A_i$ to a coordinator, and reports
+$\Khat=nX/s$, where $X$ is the number of ones in $A=\bigcup_iA_i$.
+
+\paragraph{Undersampling.} The machines do not coordinate, so
+$|A|\sim\mathrm{Bin}(n,s/n)$ is random. It is below $s$ in roughly half of the runs
+(Section~\ref{sec:under}). This does \emph{not} bias Algorithm~2 as written: $X$ is a sum of
+$K$ independent Bernoulli$(s/n)$ variables, one per one-bit, so $\E[\Khat]=K$, and the
+Chernoff argument above applies unchanged with $\E X=sK/n$. It does change the variance:
+\[
+\mathrm{Var}[\Khat_{\text{Alg.1}}]=\frac{Kn}{s}\Bigl(1-\frac{K}{n}\Bigr),\qquad
+\mathrm{Var}[\Khat_{\text{Alg.2}}]=\frac{Kn}{s}\Bigl(1-\frac{s}{n}\Bigr),
+\]
+so Algorithm~2 loses the $(1-K/n)$ factor and is noisier on dense inputs. The lecture's
+remedy (p.~4) is to sample with $p'=\min(1,2p_s\ln n)$, so that $|A|\ge s$ with high
+probability, and let the coordinator keep exactly $s$ elements of $A$ uniformly at random.
+We implement and compare seven variants (Table~\ref{tab:variants}). The three quota
+variants model the natural alternative of a fixed quota per machine.
+
+\begin{table}[t]
+\centering\small
+\caption{Sampling variants. $s$: target sample size, $n_i$: bits on machine $i$, $X_i$: ones
+in its sample, $|A_i|$: its sample size. Every machine sends only $(X_i,|A_i|,\text{partial})$
+to the coordinator.}\label{tab:variants}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright}X>{\raggedright}Xl@{}}
+\toprule
+Variant & Local sampling on machine $i$ & Coordinator estimate & Rounds\tabularnewline
+\midrule
+\V{exact\_wr} & $s_i$ draws with replacement, $s_i\sim\mathrm{Mult}(s,n_i/n)$ broadcast by the coordinator & $nX/s$ (exactly $s$ draws; $=$ Alg.~1 for $z=1$) & 2\tabularnewline
+\V{bern\_ht} & keep each bit w.p.\ $s/n$ (Alg.~2 as written) & $nX/s$ & 1\tabularnewline
+\V{bern\_ratio} & keep each bit w.p.\ $s/n$ & $nX/|A|$ (corrects the realised size) & 1\tabularnewline
+\V{bern\_oversample} & keep each bit w.p.\ $\min(1,2(s/n)\ln n)$ & subsample exactly $s$ of $A$; $nX_s/s$ (fallback $nX/|A|$ if $|A|<s$) & 1\tabularnewline
+\V{quota\_naive} & $\lfloor s/z\rfloor$ draws with replacement & $nX/s$ & 1\tabularnewline
+\V{quota\_pooled} & $\lfloor s/z\rfloor$ draws with replacement & $nX/\sum_i s_i$ & 1\tabularnewline
+\V{quota\_stratified} & $s_i=\lceil s\,n_i/n\rceil$ draws with replacement & $\sum_i n_iX_i/s_i$ & 1\tabularnewline
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{0.93\textwidth}\small
+\textbf{Algorithm A} (PySpark realisation of \textsc{ParallelEstimator}, variant \V{bern\_ht})\\[2pt]
+\textbf{Input:} RDD of $z$ records $(i, n_i, \text{packed bits of machine } i)$, cached; $s$; seed $\sigma$; trial $r$.\\[2pt]
+\textbf{Round 1, map (on machine $i$, in parallel):}\\
+\hspace*{1.2em}1.\ $g\leftarrow$ RNG seeded by $(\sigma, r, i)$ \hfill\textit{independent stream per machine and trial}\\
+\hspace*{1.2em}2.\ $m\leftarrow\mathrm{Bin}(n_i,s/n)$ drawn from $g$; $P\leftarrow m$ distinct uniform positions in $[n_i]$\\
+\hspace*{1.2em}\phantom{2.\ }(for $s/n>0.02$: walk with $\mathrm{Geometric}(s/n)$ gaps instead; same distribution)\\
+\hspace*{1.2em}3.\ $X_i\leftarrow\sum_{j\in P}b_j$ \hfill\textit{read bits in place, no unpacking}\\
+\hspace*{1.2em}4.\ emit $\langle \$;\,(X_i,\,|A_i|=m)\rangle$ \hfill\textit{key \$ = coordinator}\\[2pt]
+\textbf{Round 1, shuffle + reduce (coordinator \$):} $X\leftarrow\sum_iX_i$, $|A|\leftarrow\sum_i|A_i|$\\[2pt]
+\textbf{Output (driver):} $\Khat = nX/s$\\
+\hspace*{1.2em}(\V{bern\_ratio}: $\Khat=nX/|A|$;\quad \V{bern\_oversample}: draw $X_s\sim\mathrm{Hypergeom}(X,\,|A|-X,\,s)$, $\Khat=nX_s/s$)
+\end{minipage}}
+\caption{Pseudocode of the implemented parallel estimator. Shipping $(X_i,|A_i|)$ instead
+of $A_i$ is enough because only the number of ones matters. A uniform $s$-subset of $A$
+contains a hypergeometric number of ones, so the coordinator can do the lecture's subsampling
+from counts alone. The \V{sample} communication mode ships the packed bits of $A_i$ instead
+(line~4 of Algorithm~2 in \cite{lecture3}); it is measured in Section~\ref{sec:perf}.}
+\label{fig:alg}
+\end{figure}
+
+\paragraph{MPC complexity.} With $z$ balanced machines:
+\begin{itemize}
+\item \emph{Local memory:} $S\ge n/z$ bits to hold the input. The counts-only
+coordinator needs $O(z)$ words. The literal Algorithm~2, which ships $A$, needs
+$S=\Omega(s)$ bits at the coordinator ($\Omega(s\ln n)$ for the oversampling fix); this is
+where the lecture's assumption $n/z\ge s$ comes from.
+\item \emph{Rounds:} one (map, then send to the coordinator); \V{exact\_wr} needs a second
+(broadcast of the quotas first).
+\item \emph{Communication:} $O(z)$ words with counts; $s+O(z)$ bits in expectation when
+shipping samples.
+\item \emph{Local work:} $O(s/z)$ expected with the binomial/geometric sampler; $O(n/z)$
+for a literal coin per bit (variant \V{bern\_ht/scan}); $O(n/z)$ for the exact count.
+\item \emph{Randomness:} drawn locally, never centrally, except for the $z$ multinomial
+quotas of \V{exact\_wr}. Seeds are derived from (experiment, trial, machine), so trials are
+independent and reproducible.
+\end{itemize}
+
+\subsection{Implementation in PySpark}
+
+The input is an RDD with one record per machine, (\textit{id}, $n_i$, $k_i$, bits packed
+8 per byte). The driver only decides the $z$ local sizes and local one counts. Each
+executor then \emph{generates its own bits} from a seed. For the stored bins, each executor
+reads only its own byte range of the file. The full input is never collected on the driver. The RDD is
+cached once per input and reused by all variants and trials. The local step is an ordinary
+\texttt{map} over machine records. The communication to the coordinator is a
+\texttt{reduceByKey} into a single partition in the performance runs, a real shuffle whose
+bytes Spark measures, and a \texttt{treeReduce} in the accuracy runs. For throughput, the
+accuracy runs evaluate all 200 trials and all settings for one input in a single Spark job.
+Every (trial, machine) pair has its own random stream, so these are statistically 200
+independent executions; the performance runs time single executions.
+
+We ran Spark~4.1.4 in local mode (\texttt{local[$p$]}). On native Windows, PySpark cannot
+fork Python workers and starts a new interpreter per task; this cost about 5\,s per task on
+our laptop, and a trivial 8-task job took 25--30\,s. All reported numbers therefore come from
+WSL2 Ubuntu 24.04 on the same laptop: Intel i7-8650U, 4 cores / 8 threads, 16\,GB RAM, of
+which 7.7\,GB and 8 vCPUs are available to WSL; Python 3.12, OpenJDK 17. There a trivial
+job takes about 0.9\,s.
+
+\subsection{Data sets}
+
+All inputs are synthetic with an exactly known $K$. This lets us place $K$ precisely
+relative to the promise $tn$ (just above, well above, below), which real data cannot do.
+We did not use real data; the brief makes it optional, and the estimator only sees bits,
+so any real corpus would reduce to a density and a placement, both of which we vary
+directly. The $K$ ones form a uniformly random $K$-subset: $k_i$ is drawn from the
+multivariate hypergeometric distribution, then each machine places its $k_i$ ones uniformly
+(for $n=10^9$ numpy's sampler does not apply, so we use the exact proportional split,
+labelled \texttt{proportional} in the data). We vary:
+\begin{itemize}
+\item \textbf{size} $n=10^3,10^4,10^5,5\cdot10^5,10^6,10^7,10^8,10^9$;
+\item \textbf{density} $K/n\in\{0.08,0.11,0.5\}$ for $t=0.1$ (below, near and well above
+the promise), plus a sweep $K/n=0.01\ldots0.9$;
+\item \textbf{placement} (Figure~\ref{fig:layouts}): random or \emph{clustered}
+(sorted input, the ones packed onto the first machines), with balanced or \emph{skewed}
+machine sizes ($n_i\propto 1/(i+1)$).
+\end{itemize}
+In addition we run on all stored bins of the repository's data generator: a tiny tier
+($n=10^3$), the committed small tier ($10^4$--$10^6$) and a large tier ($10^7$, $10^8$), each
+with uniform ($1/2$), moderate ($0.1$) and promise-relative densities for
+$t\in\{0.01,0.001\}$ (just above: $1.01\,tn$; well above: $3\,tn$; below: $0.5\,tn$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{data_layouts.pdf}
+\caption{The four input placements, shown for a toy instance ($n=480$, $K=96$, $z=8$).
+In the experiments $n\ge10^3$. Clustered placement concentrates the ones on a few machines,
+so a machine's local density differs from the global one.}\label{fig:layouts}
+\end{figure}
+
+\subsection{Experiments}
+
+Table~\ref{tab:exps} lists all experiments. Unless stated otherwise $t=0.1$, $\varepsilon=0.2$,
+$z=8$ machines (64 for $n=10^9$), 200 trials per setting, and success means
+$|\Khat-K|/K\le\varepsilon$. For success rates we report 95\% Wilson intervals
+\cite{wilson}. For the variants with a binomial sampling distribution (\V{exact\_wr}:
+$X\sim\mathrm{Bin}(s,K/n)$; \V{bern\_ht}: $X\sim\mathrm{Bin}(K,s/n)$) we also compute the
+\emph{exact} success probability, which separates Chernoff slack from finite-sample effects.
+Timings: one warm-up run and five measured runs per configuration (median); Spark is started
+once per core count; speedup $=T_1/T_p$, efficiency $=$ speedup$/p$ \cite{brief}.
+
+\begin{table}[t]
+\centering\small
+\caption{Experiments. All accuracy experiments run all seven variants on the same cached input.}\label{tab:exps}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Name & Varied & Fixed / purpose\\
+\midrule
+\texttt{main} & $n=10^3\ldots10^9$ $\times$ $K/n\in\{0.08,0.11,0.5\}$ & $s=\st$; required 200-trial accuracy\\
+\texttt{sweep} & 11 values $s/\st\in\{0.01,0.02,0.05,\ldots,2\}$ & $n\in\{10^6,10^8\}$; sample complexity\\
+\texttt{machines} & $z=1,2,4,\ldots,2048$ & $n=10^6$, $K/n=0.11$, $s/\st\in\{0.05,1\}$; undersampling\\
+\texttt{layout} & random/clustered $\times$ balanced/skewed $\times$ $z\in\{8,64\}$ & $K/n\in\{0.11,0.5\}$, $s/\st\in\{0.1,1\}$\\
+\texttt{epst} & $t\in\{0.05,0.1,0.2\}\times\varepsilon\in\{0.1,0.2,0.3\}$ & $K/n=1.1t$, $s/\st\in\{0.1,1\}$\\
+\texttt{density} & $K/n=0.01\ldots0.9$ (14 values) & promise $t=0.1$; violation\\
+\texttt{bins} & 40 stored bins, $n=10^3\ldots10^8$ & $t$ from the file, $s=\min(\st,n)$\\
+\midrule
+\texttt{strong} & $p\in\{1,2,4,8\}$ cores $\times$ $n\in\{10^6,\ldots,10^9\}$ & $z=8$, $K/n=0.11$, $s=\st$\\
+\texttt{weak} & $p\in\{1,2,4,8\}$, $n=2.5\cdot10^7\,p$ & $z=8$\\
+\texttt{parts} & $z\in\{8,16,\ldots,256\}$ & $p=8$, $n=10^8$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The performance experiments compare seven executions: the exact count (baseline: every
+machine sums all its bits); \V{bern\_ht} with the binomial sampler, with a coin per bit
+(\V{scan}), and shipping its sampled bits (\V{sample}); \V{bern\_oversample};
+\V{exact\_wr} (two rounds); and \V{quota\_stratified}.
+
+\section{Experimental evaluation}
+
+\subsection{Correctness and accuracy at the theoretical sample size}
+
+Table~\ref{tab:main} shows the $n=10^6$ case. Every variant succeeded in 200/200 trials
+(Wilson lower bound $0.981$), with a mean relative error of 0.4--1.7\% against the allowed
+20\%. Across all sizes $10^4\le n\le10^9$ and all three densities, all seven variants had
+200/200 successes. For $n\ge10^5$ the largest single error among the 4{,}200 trials per $n$
+was $7.4\%$, and at most $6.9\%$ for $n\ge5\cdot10^5$ (Figure~\ref{fig:main}). At $n=10^4$,
+where $s$ is capped at $n$, it was $10.5\%$. The error is essentially constant in $n$, because $\st$
+grows only like $\ln n$, while the exact probability that the estimate misses the
+$\pm\varepsilon$ band at $\st$ is astronomically small ($10^{-23.6}$ at $K/n=0.08$,
+$10^{-33}$ at $0.11$).
+
+200 successes in 200 trials show a success rate that is \emph{consistent} with
+$1-1/n^2$; they do not show it. A failure rate of $10^{-12}$ cannot be observed in 200 trials;
+our evidence for the tail is the agreement with exact binomial probabilities shown in the
+next subsection.
+
+At $n=10^3$ we have $\st>n$, so we cap $s=n$. The Bernoulli variants then keep every bit
+and are \emph{exact} (zero error), whereas the with-replacement variants still draw $n$
+times with replacement and succeed in only 92.5--98\% of trials at $K/n\le0.11$. When the
+theoretical sample exceeds the input, reading everything is both cheaper and exact.
+
+\begin{table}[t]
+\centering\small
+\caption{Accuracy at $s=\st=31{,}085$, $n=10^6$, $z=8$, 200 trials (all success rates
+200/200). rSD: relative standard deviation of $\Khat$. Last two columns at $K/n=0.5$
+(the other densities are similar): short, the fraction of trials with $|A|<s$, and $|A|$,
+the mean realised sample size.}\label{tab:main}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{$K/n=0.08$} & \multicolumn{2}{c}{$K/n=0.11$} & \multicolumn{2}{c}{$K/n=0.5$} & & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Variant & mean err & rSD & mean err & rSD & mean err & rSD & short & $|A|$ \\
+\midrule
+\V{exact\_wr}        & 1.62\% & 2.01\% & 1.26\% & 1.58\% & 0.44\% & 0.54\% & 0.00 & 31{,}085 \\
+\V{bern\_ht}         & 1.65\% & 2.03\% & 1.40\% & 1.78\% & 0.76\% & 0.92\% & 0.54 & 31{,}067 \\
+\V{bern\_ratio}      & 1.47\% & 1.86\% & 1.26\% & 1.54\% & 0.46\% & 0.59\% & 0.49 & 31{,}085 \\
+\V{bern\_oversample} & 1.46\% & 1.75\% & 1.22\% & 1.49\% & 0.43\% & 0.56\% & 0.00 & 858{,}935 \\
+\V{quota\_naive}     & 1.67\% & 2.02\% & 1.32\% & 1.64\% & 0.41\% & 0.51\% & 1.00 & 31{,}080 \\
+\V{quota\_pooled}    & 1.52\% & 1.93\% & 1.34\% & 1.67\% & 0.45\% & 0.56\% & 1.00 & 31{,}080 \\
+\V{quota\_stratified}& 1.52\% & 1.93\% & 1.35\% & 1.73\% & 0.44\% & 0.55\% & 0.00 & 31{,}088 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{main_error_vs_n.pdf}
+\caption{Mean relative error at $s=\st$ against input size (log--log, 200 trials per point;
+dotted line: $\varepsilon=0.2$). Grey: $\st\ge n$, where $s$ is capped at $n$ and the
+Bernoulli variants keep every bit and are exact (error 0, which cannot be drawn on a log axis).
+Above that the error does not grow with $n$.}\label{fig:main}
+\end{figure}
+
+\subsection{Empirical versus theoretical sample complexity}
+
+Figure~\ref{fig:sweep} varies $s$ from $0.01\,\st$ to $2\,\st$. Below the promise
+($K/n=0.08$) and near it ($0.11$), the success rate is 100\% down to $0.1\,\st$ and falls to
+97.5--100\% at $0.05\,\st$ and 70--82\% at $0.01\,\st$ ($s=311$). At $K/n=0.5$ it is still
+98--100\% at $0.01\,\st$. The dashed curve is the exact binomial success probability for
+\V{exact\_wr}. The measured rates follow it within sampling error, for example 0.695 vs
+0.705 predicted ($K/n=0.08$, $s=311$) and 0.975 vs 0.981 ($s=1{,}555$), and the same holds
+at $n=10^8$. The implementation therefore behaves exactly as the probabilistic model
+predicts. The gap to the theory lies in the \emph{bound}, not in the sampling.
+
+How large is the gap? Searching the exact binomial for the smallest $s$ with failure
+probability at most $1/n^2$ gives, at $n=10^6$, $s^\star=15{,}063$ ($0.48\,\st$) for
+$K/n=0.08$, $10{,}607$ ($0.34\,\st$) for $0.11$ and $1{,}264$ ($0.04\,\st$) for $0.5$; at
+$n=10^8$ the ratios are almost identical ($0.50$, $0.35$, $0.04$). Even for the strict
+$1/n^2$ target, $\st$ is therefore 2--25$\times$ too large. About a factor 1.46 comes from
+the simplification $\ln 2\le\ln n$ (the unsimplified bound is $21{,}243$); the rest comes
+from Chernoff's constant and, for dense inputs, from using $t$ instead of the true density.
+The success curve depends on the true density $K/n$ rather than on $t$: what matters is
+$\E X=sK/n$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{sweep_success_n1e06.pdf}
+\caption{Success rate against $s/\st$ at $n=10^6$ (200 trials per point, shaded: 95\%
+Wilson intervals; dashed: exact binomial prediction for \V{exact\_wr}; dotted vertical:
+$s=\st$). All variants behave alike: they need about 5\% of $\st$ near the promise and
+1\% at $K/n=0.5$.}\label{fig:sweep}
+\end{figure}
+
+\subsection{Tight and violated promise}
+
+The \texttt{density} experiment fixes $t=0.1$ and varies the true density. At $s=\st$, every
+variant succeeded in 200/200 trials at \emph{every} density from $0.01$ to $0.9$, including
+$K/n=0.01$, a factor 10 below the promise. The guarantee is sufficient, not necessary.
+Violating the promise removes the proof, not the estimator: at $K/n=0.01$ the sample still
+contains $\E X\approx311$ ones, enough for $\pm20\%$ in practice. Failures appear only when
+$s$ is also reduced (Figure~\ref{fig:density}): at $s=0.1\,\st$ the success rate is
+70--78\% at $K/n=0.01$, 86--93\% at $0.02$, 96--98\% at $0.04$, and at least 99\% from
+$0.06$ upwards. A nearly tight promise ($K/n=0.11$ vs $t=0.1$) behaves like any density of
+the same size. There is no cliff at $K=tn$; accuracy degrades smoothly as $sK/n$ shrinks.
+
+The stored bins confirm this at more extreme thresholds. For $t\in\{0.01,0.001\}$,
+$\st\ge n$ for all $n\le10^5$ (and for $t=0.001$ also at $n=10^6$), so $s$ is capped at $n$.
+The Bernoulli variants then keep every bit and succeed in 200/200 trials on every such bin.
+The with-replacement variants do not: with only 2--30 ones in $n=10^3$ bits they succeed in
+18.5--82\% of trials, and with 5--30 ones in $n=10^4$ bits in 40.5--80.5\%. Here the
+quantity that matters is again the expected number of sampled ones, $sK/n=K$, which is tiny.
+For $n\ge10^6$ every variant reaches 200/200 on every stored bin, including the
+below-promise ones. The one systematic ``failure'' is the tiny below-promise bin for
+$t=0.001$, which has $K=0$, so the relative error is undefined.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{density_success.pdf}
+\caption{Success rate against the true density for promise $t=0.1$ (dashed), at
+$s=0.1\,\st$ (left) and $s=\st$ (right), $n=10^6$, 200 trials per point.}\label{fig:density}
+\end{figure}
+
+\subsection{Undersampling across machines}\label{sec:under}
+
+\paragraph{Algorithm~2 as written.} With $p_s=s/n$, the realised sample was smaller than
+$s$ in 47.5--55\% of the trials (Figure~\ref{fig:hist}, Table~\ref{tab:main}); at
+$n=10^6$ it ranged over $30{,}401$--$31{,}589$ for $s=31{,}085$. This does not bias
+\V{bern\_ht} (largest $|$bias$|$ $0.1\%$ in Table~\ref{tab:main}). As predicted in
+Section~2.2 it is noisier on dense inputs: rSD $0.92\%$ vs $0.54\%$ for \V{exact\_wr} at
+$K/n=0.5$. The closed form predicts $0.79\%$. A 2{,}000-trial check gave $0.787\%$, so the
+200-trial value is ordinary sampling noise. Normalising by the realised size
+(\V{bern\_ratio}, $0.59\%$) or oversampling and subsampling (\V{bern\_oversample}, $0.56\%$)
+restores Algorithm~1's accuracy. The lecture's fix achieves this with $|A|\approx2s\ln n$:
+$858{,}935$ kept bits, $27.6\times$ the target at $n=10^6$, and never fewer than $s$ in any
+trial. With counts-only communication this costs only local work; shipping those bits, as
+Algorithm~2 does, would multiply the communication by the same factor.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\textwidth]{undersampling_hist.pdf}
+\caption{Realised sample size relative to $s=31{,}085$ for Algorithm~2 (\V{bern\_ht}),
+$n=10^6$, $K/n=0.08$, 200 trials. The dashed curve is the normal approximation of
+$\mathrm{Bin}(n,s/n)$; \V{exact\_wr} and the other exact-$s$ variants sit at exactly 1.}\label{fig:hist}
+\end{figure}
+
+\paragraph{Fixed per-machine quotas.} Giving each machine $\lfloor s/z\rfloor$ draws looks
+like the natural MPC version of Algorithm~1. Figure~\ref{fig:machines} shows how it fails.
+At $s=\st$ the rounding loss is only $s\bmod z$ draws, but \V{quota\_naive}, which still
+divides by $s$, drifts to $-1.4\%$ bias at $z=2048$. At $s=0.05\,\st=1{,}555$ the loss
+becomes catastrophic: $-34.5\%$ bias and 2\% success at $z=1024$ (one draw per machine:
+1{,}024 instead of 1{,}555), and at $z=2048$ every machine draws $\lfloor1555/2048\rfloor=0$
+times, giving $\Khat=0$ for both \V{quota\_naive} and \V{quota\_pooled}. All three
+Bernoulli variants, \V{exact\_wr} and \V{quota\_stratified} stay within $\pm1.2\%$ bias at
+every $z$. Their per-machine sample sizes are random or rounded \emph{up}, so they cannot
+starve. At large $z$ the lecture's memory assumption $n/z\ge s$ is violated (from $z=64$ at
+$s=\st$), which does not matter for the counts-only implementation.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{machines_bias.pdf}
+\caption{Relative bias (top) and mean realised sample size $/s$ (bottom) against the number
+of machines $z$, $n=10^6$, $K/n=0.11$, 200 trials. Left: $s=0.05\,\st$; right: $s=\st$
+(note the different $y$ scales). \V{bern\_oversample} keeps $\approx27.6\,s$ bits before
+subsampling.}\label{fig:machines}
+\end{figure}
+
+\paragraph{Unequal placement.} Equal quotas also assume that every machine is
+representative. Figure~\ref{fig:layout} uses $s=\st$. With random placement all variants
+are unbiased, even on skewed machine sizes, because every machine then has the global
+density. With clustered ones on skewed machines, \V{quota\_naive} and \V{quota\_pooled} are
+off by $-66\%$ ($z=8$) and $-93\%$ ($z=64$): machine 0 holds most bits and most ones but
+receives only $1/z$ of the sample. All other variants stay unbiased. Proportional
+(\V{quota\_stratified}) or per-bit (Bernoulli) allocation is what makes the parallel
+estimator independent of how the data happen to be distributed.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\textwidth]{layout_bias_z8.pdf}\hfill
+\includegraphics[width=0.49\textwidth]{layout_bias_z64.pdf}
+\caption{Relative bias for the four placements at $s=\st$, $K/n=0.11$, $z=8$ (left) and
+$z=64$ (right). Bars not visible are within $\pm0.3\%$ of zero.}\label{fig:layout}
+\end{figure}
+
+\paragraph{Sensitivity to $\varepsilon$ and $t$.} For all nine combinations of
+$t\in\{0.05,0.1,0.2\}$ and $\varepsilon\in\{0.1,0.2,0.3\}$ (with $K/n=1.1\,t$), every variant
+had 200/200 successes both at $s=\st$ (from 6{,}908 to 248{,}680 samples, $q\le0.25$) and at
+$s=0.1\,\st$. The slack of the bound is therefore not specific to our default parameters.
+
+\subsection{Parallel performance}\label{sec:perf}
+
+\paragraph{Strong scaling.} Table~\ref{tab:strong} and Figure~\ref{fig:strong} show the
+median time per execution. Two regimes appear.
+\begin{itemize}
+\item \emph{Overhead-bound} (all $O(s)$ variants, and every algorithm for $n\le10^8$): one
+execution costs 3.3--4.8\,s on one core and 0.9--1.0\,s on eight, even at $n=10^6$, where
+the sampling itself takes about 1\,ms per machine. With $z=8$ map tasks and one reduce task,
+this is roughly 0.4\,s of fixed Spark cost per task on one core: scheduling, Python
+worker IPC, (de)serialisation and the shuffle. These costs run in parallel, so the
+"speedup" of 3.4--5.1$\times$ at $n=10^6$ is a speedup of the \emph{framework}, not of the
+algorithm. Figure~\ref{fig:phases} makes this explicit: at $n=10^9$ on 8 cores, the
+slowest local step of \V{bern\_ht} takes 2\,ms out of 1.31\,s.
+\item \emph{Work-bound} ($O(n)$ local work at $n=10^9$): the coin-per-bit scan drops from
+21.6\,s to 3.7\,s (speedup 5.8, efficiency 0.73), and the exact count from 5.6\,s to 1.7\,s
+(3.2). From 4 to 8 threads the scan's slowest task gets \emph{slower} (1.5\,s to 2.4\,s): the
+laptop has 4 physical cores, and hyper-threads share execution units and memory bandwidth.
+\end{itemize}
+Speedup does not depend on the density (the inputs differ only in $K$), and depends on $s$
+only through \V{bern\_oversample}, whose $p'=2p_s\ln n$ makes its local work grow. It
+depends on $n$ only once the local work becomes $O(n)$. Several 2-core efficiencies above 1
+(up to 1.44) are an artefact. The single-core runs varied between 2.7 and 3.8\,s per
+execution, and with one core even the driver competes with the single executor thread.
+
+\begin{table}[t]
+\centering\small
+\caption{Strong scaling: median wall time per execution (s), speedup $T_1/T_p$ and
+efficiency, $z=8$, $K/n=0.11$, $s=\st$, 5 measured runs.}\label{tab:strong}
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+$n$ & Algorithm & $T_1$ & $T_2$ & $T_4$ & $T_8$ & Speedup$_8$ & Eff.$_8$ \\
+\midrule
+\multirow{4}{*}{$10^6$} & exact count & 3.68 & 1.69 & 1.09 & 0.99 & 3.71 & 0.46 \\
+& \V{bern\_ht} (binomial) & 4.31 & 1.67 & 1.13 & 0.89 & 4.82 & 0.60 \\
+& \V{bern\_ht} (scan) & 3.49 & 1.77 & 0.93 & 0.96 & 3.64 & 0.45 \\
+& \V{exact\_wr} & 4.75 & 1.79 & 1.19 & 0.93 & 5.10 & 0.64 \\
+\midrule
+\multirow{7}{*}{$10^9$} & exact count & 5.64 & 3.34 & 2.11 & 1.74 & 3.24 & 0.41 \\
+& \V{bern\_ht} (binomial) & 3.58 & 2.09 & 1.67 & 1.31 & 2.74 & 0.34 \\
+& \V{bern\_ht} (scan) & 21.59 & 9.91 & 4.45 & 3.69 & 5.84 & 0.73 \\
+& \V{bern\_ht} (ship sample) & 4.91 & 2.20 & 1.37 & 1.61 & 3.05 & 0.38 \\
+& \V{bern\_oversample} & 6.04 & 2.10 & 1.51 & 1.26 & 4.79 & 0.60 \\
+& \V{exact\_wr} & 5.48 & 2.15 & 1.30 & 1.25 & 4.37 & 0.55 \\
+& \V{quota\_stratified} & 5.33 & 2.37 & 1.46 & 1.36 & 3.91 & 0.49 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{strong_time.pdf}
+\caption{Median wall time per execution against the number of cores (log scales), one panel
+per input size. Only the $O(n)$ algorithms (scan, exact count) separate from the pack, and
+only at $n=10^9$.}\label{fig:strong}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.7\textwidth]{phase_breakdown.pdf}
+\caption{Where the time goes at $n=10^9$, $p=8$: broadcast (round 0 of \V{exact\_wr}),
+slowest local step, Spark scheduling and shuffle (remainder), and the coordinator's final
+step.}\label{fig:phases}
+\end{figure}
+
+\paragraph{Weak scaling and number of partitions.} With $n=2.5\cdot10^7\,p$, time
+\emph{decreases} from 3.5--5.0\,s ($p=1$) to 0.9--1.3\,s ($p=8$) for the same reason: the
+fixed per-task cost is shared by more cores, while the extra data adds little. Conversely,
+at $p=8$ the time grows almost linearly with the number of partitions, from about 1.0\,s at
+$z=8$ to 13--20\,s at $z=256$ (Figure~\ref{fig:parts}), i.e.\ about 50--80\,ms per extra task.
+The \V{bern\_oversample} point at $z=128$ (19\,s) is a single outlier configuration.
+In the MPC model, more machines means less work per machine for free. In Spark every machine
+is a task with a fixed cost, so for this problem the best choice is the smallest $z$ that
+fits in memory.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\textwidth]{partitions_time.pdf}\hfill
+\includegraphics[width=0.49\textwidth]{communication_bytes.pdf}
+\caption{Left: time per execution against the number of partitions ($n=10^8$, $p=8$).
+Right: bytes shuffled to the coordinator per execution against $n$ ($z=8$, $p=8$).}\label{fig:parts}
+\end{figure}
+
+\paragraph{Communication, rounds and memory.} Each execution is one Spark job with two
+stages, a map stage and a one-partition reduce stage; this is one MPC round (two for
+\V{exact\_wr}, whose quota broadcast takes 8--18\,ms). With counts-only messages the shuffle
+volume is 1.4\,KB for $z=8$ at every $n$ (about 176\,B per machine, mostly Python
+serialisation of a small record), and it grows linearly with $z$ (44\,KB at $z=256$). This
+matches the $O(z)$ words of the model. Shipping the sampled bits adds about $s/8$ bytes:
+5.2--7.1\,KB at $n=10^6$--$10^9$, still negligible next to the per-task cost. Memory follows
+the model: each machine holds $n/(8z)$ bytes of packed input (15.6\,MB at $n=10^9$), and the
+cached RDD is about $n/8$ bytes (Spark reports 108\,MB at $n=10^9$). Peak Python worker RSS
+grew from 70\,MB at $n=10^6$ to 256\,MB at $n=10^9$, identical across algorithms within
+1\,MB. It is set by the interpreter, numpy and the input slice the worker holds, not by the
+estimator; the sampling variants read bits in place and need only $O(s/z)$ extra memory. The
+driver JVM heap peaked at 0.48--0.79\,GB.
+
+\paragraph{Main bottlenecks.} In order: (1) Spark's per-task fixed cost, which dominates
+every sampling run; (2) on Windows, the per-task interpreter start-up; (3) for the $O(n)$
+algorithms, memory bandwidth and hyper-threading beyond 4 threads. The sample size $s$
+itself never dominated: even at $2\,\st$ the local sampling took milliseconds. Sampling
+beats the exact count by only 1.31\,s vs 1.74\,s at $n=10^9$ on 8 cores, because a packed
+popcount over 125\,MB is itself cheap. The advantage of sampling grows with $n$ and with the
+cost of reading the data, which in a real cluster is disk or network I/O rather than a
+cached array.
+
+\section{Concluding remarks}
+
+\paragraph{Answer to the research question.} The PySpark implementation reproduces the
+lecture's estimator exactly in distribution: its success rates match exact binomial
+predictions for all tested $n$ ($10^3$ to $10^9$), densities and sample sizes. At
+$s=9\ln n/(t\varepsilon^2)$ the guarantee held in every one of the 200-trial experiments
+with $\st<n$, including inputs a factor 10 below the promise. The bound is conservative.
+Even the strict target $1-1/n^2$ needs only 4--50\% of $\st$, and in our runs 97.5\% or
+higher success needed only 5\% of it, and 100\% needed 10\%. The parallel performance is limited by the framework, not by
+the algorithm's $O(s/p)$ work: speedups of 2.7--5.8$\times$ on 8 threads mostly reflect
+parallelised task overhead, and only $O(n)$ variants show work-driven scaling.
+
+\paragraph{Undersampling.} The random sample size of \textsc{ParallelEstimator} is real
+(below $s$ in about half of the runs) but harmless for the estimator as written, which stays
+unbiased and satisfies the same Chernoff bound. Its cost is extra variance on dense inputs,
+which the ratio estimator or the lecture's oversample-and-subsample step remove; with
+counts-only communication the latter is free. The real danger is replacing Bernoulli
+sampling with fixed per-machine quotas: floor rounding and unequal placement make such
+estimators biased by up to $-100\%$. Per-bit or proportional (stratified) allocation is
+required.
+
+\paragraph{Limitations.} All runs used one laptop: \texttt{local[8]} means 8 threads on 4
+physical cores sharing memory, not 8 MPC machines, and Spark stages are not automatically
+MPC rounds. Timings in WSL2 are slightly noisy (single-core runs varied by about 30\%). The
+200-trial runs cannot observe failure probabilities near $1/n^2$; for the tail we rely on
+exact binomial calculations. The accuracy runs batch independent trials into one Spark job
+for throughput. For $n=10^9$ the ones were split proportionally rather than
+hypergeometrically. We did not use real-world data.
+
+\paragraph{Future work.} Repeat the timing on a real multi-node cluster, where reading the
+input costs I/O and network time, so the gap between $O(s)$ sampling and $O(n)$ counting
+should widen. Replace $\st$ by an adaptive or variance-based stopping rule, since the
+empirical requirement depends on the true density, not on $t$. Extend the variants to the
+weighted and degree-counting estimators from the lecture's exercises.
+
+\begin{thebibliography}{9}
+\bibitem{lecture3} 2IMA35 Massively Parallel Algorithms. \emph{Lecture 3: Chernoff Bound}
+(lecture notes, file \texttt{03\_Chernoff\_Bound.pdf}). TU Eindhoven, 2026.
+\bibitem{brief} 2IMA35 Massively Parallel Algorithms. \emph{Research Project 2}
+(assignment brief, file \texttt{2IMA35\_Research\_Project\_2.pdf}). TU Eindhoven, 2026.
+\bibitem{chernoff} H.~Chernoff. A measure of asymptotic efficiency for tests of a hypothesis
+based on the sum of observations. \emph{The Annals of Mathematical Statistics},
+23(4):493--507, 1952.
+\bibitem{wilson} E.~B.~Wilson. Probable inference, the law of succession, and statistical
+inference. \emph{Journal of the American Statistical Association}, 22(158):209--212, 1927.
+\bibitem{spark} Apache Spark. \emph{PySpark documentation}, version 4.1.
+\url{https://spark.apache.org/docs/latest/api/python/}.
+\end{thebibliography}
+
+\end{document}
