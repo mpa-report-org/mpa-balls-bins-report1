@@ -32,7 +32,13 @@ plt.rcParams.update({
     "axes.edgecolor": "#999999", "axes.labelcolor": TEXT, "xtick.color": "#555555", "ytick.color": "#555555",
     "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "axes.spines.top": False,
     "axes.spines.right": False, "lines.linewidth": 1.6, "lines.markersize": 4.5, "savefig.dpi": 200,
+    "figure.constrained_layout.use": True,
 })
+
+
+def fmt_n(n) -> str:
+    e = int(round(np.log10(n)))
+    return f"10^{e}" if 10**e == n else f"{n:.1e}"
 
 
 def _save(fig, name):
@@ -55,7 +61,7 @@ def _variant_lines(ax, df, x, y, lo=None, hi=None, variants=est.VARIANTS):
             continue
         ax.plot(d[x], d[y], color=VCOL[v], marker=VMK[v], label=v)
         if lo is not None:
-            ax.fill_between(d[x], d[lo], d[hi], color=VCOL[v], alpha=0.10, linewidth=0)
+            ax.fill_between(d[x], d[lo], d[hi], color=VCOL[v], alpha=0.05, linewidth=0)
 
 
 def fig_sweep():
@@ -78,7 +84,7 @@ def fig_sweep():
             ax.set_xlabel("sample size s / s_theory (log)")
         np.atleast_1d(axes)[0].set_ylabel("empirical success rate (200 trials)")
         np.atleast_1d(axes)[-1].legend(loc="lower right", frameon=False)
-        fig.suptitle(f"Success rate vs sample size, n = {n:.0e}, eps = 0.2 (bands: 95% Wilson CI)", y=1.02)
+        fig.suptitle(f"Success rate vs sample size, n = {fmt_n(n)}, eps = 0.2 (bands: 95% Wilson CI)")
         _save(fig, f"sweep_success_n{n:.0e}".replace("+", ""))
 
         fig, axes = plt.subplots(1, len(dens), figsize=(3.3 * len(dens), 3.0), sharey=True)
@@ -100,7 +106,7 @@ def fig_machines():
     if df is None:
         return
     ratios = sorted(df["ratio"].unique())
-    fig, axes = plt.subplots(2, len(ratios), figsize=(3.6 * len(ratios), 5.6), sharex=True)
+    fig, axes = plt.subplots(2, len(ratios), figsize=(4.4 * len(ratios), 5.8), sharex=True)
     for j, r in enumerate(ratios):
         d = df[df["ratio"] == r]
         ax = axes[0, j]
@@ -118,7 +124,7 @@ def fig_machines():
         ax.set_xlabel("number of machines z (log2)")
         ax.set_ylabel("mean realised sample / s (log)")
     axes[0, -1].legend(frameon=False, fontsize=7)
-    fig.suptitle("Undersampling as the number of machines grows (n = 1e6, K/n = 0.11)", y=1.0)
+    fig.suptitle("Undersampling as the number of machines grows (n = 1e6, K/n = 0.11)")
     _save(fig, "machines_bias")
 
     fig, axes = plt.subplots(1, len(ratios), figsize=(3.6 * len(ratios), 3.0), sharey=True)
@@ -173,7 +179,7 @@ def fig_main():
         ax.set_xlabel("input size n (log)")
     np.atleast_1d(axes)[0].set_ylabel("mean relative error (log)")
     np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=7)
-    fig.suptitle("Error at s = s_theory vs n (grey: s_theory >= n, s capped at n)", y=1.02)
+    fig.suptitle("Error at s = s_theory vs n (grey: s_theory >= n, s capped at n)")
     _save(fig, "main_error_vs_n")
 
 
@@ -252,7 +258,7 @@ def fig_performance():
                 ax.set_yscale("log")
             ax.set_xscale("log", base=2)
             ax.set_xticks(sorted(d["cores"].unique()), [str(c) for c in sorted(d["cores"].unique())])
-            ax.set_title(f"n = {n:.0e}")
+            ax.set_title(f"n = {fmt_n(n)}")
             ax.set_xlabel("Spark local cores p")
         np.atleast_1d(axes)[0].set_ylabel(ylab)
         np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=6.5)
@@ -275,7 +281,7 @@ def fig_performance():
             left += vals
         ax.set_yticks(y, d["algo"])
         ax.set_xlabel("median seconds per execution")
-        ax.set_title(f"Where the time goes, n = {nmax:.0e}, p = {cmax}")
+        ax.set_title(f"Where the time goes, n = {fmt_n(nmax)}, p = {cmax}")
         ax.legend(frameon=False, fontsize=7)
         _save(fig, "phase_breakdown")
 
