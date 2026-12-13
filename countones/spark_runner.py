@@ -79,6 +79,32 @@ def run_trials_spark(sc, rdd, plan, variant: str, s: int, trials: range, sample_
     return est.finish_trials(agg, variant, n, s, sample_seed, config_id, trials)
 
 
+def run_many_spark(sc, rdd, plan, jobs: list[dict], trials: range, sample_seed: int,
+                   method: str = "binomial") -> list[list[dict]]:
+    """Several (variant, s, config_id) settings on the same input in ONE Spark job.
+
+    Same per-trial seeds as run_trials_spark, so results are identical; this only amortises
+    Spark's per-job scheduling cost (large on Windows, where Python workers are not forked).
+    """
+    n, z = plan.n, plan.z
+    specs = []
+    for j in jobs:
+        q = None
+        if j["variant"] == "exact_wr":
+            q = est.coordinator_quotas(n, j["s"], plan.sizes, sample_seed, j["cid"], trials)
+        specs.append((j["variant"], j["s"], j["cid"], q))
+    bspecs = sc.broadcast(specs)
+
+    def step(part):
+        return np.stack([est.local_step(part, v, n, s, z, sample_seed, cid, trials, q, method)
+                         for v, s, cid, q in bspecs.value])
+
+    agg = rdd.map(step).treeReduce(np.add, depth=2)
+    bspecs.unpersist()
+    return [est.finish_trials(agg[i], v, n, s, sample_seed, cid, trials)
+            for i, (v, s, cid, _q) in enumerate(specs)]
+
+
 def materialise(rdd) -> tuple[float, int]:
     """Cache and force the input; returns (seconds, total ones) as a sanity check."""
     t0 = time.perf_counter()

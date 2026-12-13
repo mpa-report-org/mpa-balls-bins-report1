@@ -72,14 +72,26 @@ def local_bernoulli(packed: np.ndarray, n_i: int, p: float, rng: np.random.Gener
                     method: str = "binomial", keep_sample: bool = False):
     """Keep every local bit independently with probability p.
 
-    binomial : draw |A_i| ~ Bin(n_i, p), then |A_i| distinct uniform positions. Same
-               distribution as per-bit coins, O(|A_i|) work.
+    binomial : draw |A_i| ~ Bin(n_i, p), then |A_i| distinct uniform positions (p <= 0.02),
+               or walk with Geometric(p) gaps between kept bits (p > 0.02). Both have the
+               same distribution as per-bit coins, with O(|A_i|) work.
     scan     : one coin per local bit (O(n_i) work), the literal description.
     Returns (ones, size, sampled_bits or None).
     """
     if p >= 1.0:
         bits = np.unpackbits(packed, bitorder="little")[:n_i]
         return int(bits.sum(dtype=np.int64)), n_i, (bits if keep_sample else None)
+    if method == "binomial" and p > 0.02:
+        # dense rate: gaps between kept bits are Geometric(p) -> exact Bernoulli process, O(p n_i)
+        pos_parts, last, chunk = [], -1, int(n_i * p * 1.05) + 64
+        while last < n_i - 1:
+            g = np.cumsum(rng.geometric(p, size=chunk)) + last
+            pos_parts.append(g)
+            last = int(g[-1])
+        pos = np.concatenate(pos_parts)
+        pos = pos[pos < n_i]
+        sb = bits_at(packed, pos)
+        return int(sb.sum(dtype=np.int64)), int(pos.size), (sb if keep_sample else None)
     if method == "binomial":
         m = int(rng.binomial(n_i, p))
         if m == 0:
