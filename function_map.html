@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Counting ones code map</title>
+<meta name="claude:search" content="An interactive function map of a Python and PySpark codebase that estimates the number of ones in a bit vector by sampling. Click a module in the diagram to highlight which files it calls and which call it, then browse every function with its callers and callees. Also walks through one accuracy run and one timed run step by step. A call graph, dependency map or code tour.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e6e1);--soft:light-dark(#5b4f4b,#bfaea8);--card:light-dark(#fff5f1,#2a201c);--line:light-dark(#e8bfb3,#4a3a34);--teal:light-dark(#0d7680,#4fbac4);--claret:light-dark(#990f3d,#ec6b93);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.05;font-weight:800;margin:0 0 10px;max-width:22ch}
+h2{font-size:26px;line-height:1.15;font-weight:800;margin:56px 0 6px}
+.lede{font-size:17px;max-width:68ch;color:var(--soft);margin:0 0 18px}
+p{max-width:70ch}
+.mapwrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+@media(max-width:900px){.mapwrap{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+.svgbox{overflow-x:auto}
+svg.map{display:block;width:100%;min-width:560px;height:auto}
+.box rect{fill:var(--card);stroke:var(--line);stroke-width:1.5;cursor:pointer}
+.box text{fill:var(--ink);font-size:14px;pointer-events:none}
+.box .f{font-family:var(--mono);font-size:14px;font-weight:600}
+.box .r{fill:var(--soft);font-size:12.5px}
+.box.entry rect{stroke:var(--claret)}
+.box.art rect{stroke-dasharray:5 4;fill:transparent}
+.box.sel rect{stroke:var(--teal);stroke-width:3}
+.box.dim{opacity:.38}
+.e{fill:none;stroke:var(--ink);stroke-opacity:.16;stroke-width:1.3}
+.e.out{stroke:var(--teal);stroke-opacity:1;stroke-width:2.2}
+.e.in{stroke:var(--claret);stroke-opacity:1;stroke-width:2.2}
+.lab rect{fill:var(--bg);stroke:currentColor;stroke-width:1}
+.lab text{font-size:12.5px;font-family:var(--mono);fill:var(--ink)}
+.lab.out{color:var(--teal)}.lab.in{color:var(--claret)}
+.colhead{font-size:13.5px;fill:var(--soft);font-weight:600}
+figcaption{font-size:14px;color:var(--soft);margin-top:8px}
+aside{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px}
+aside h3{margin:0 0 2px;font-size:18px;font-family:var(--mono);overflow-wrap:anywhere}
+aside .role{color:var(--soft);font-size:14px;margin:0 0 12px}
+aside h4{font-size:13px;margin:14px 0 4px;font-weight:600}
+aside ul{list-style:none;margin:0;padding:0;font-size:14px}
+aside li{padding:4px 0;border-top:1px solid var(--line)}
+aside li b{font-family:var(--mono);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--soft);margin-top:10px}
+.key i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+button{font:inherit;color:inherit;cursor:pointer}
+.tab{min-height:40px;padding:6px 12px;border:1px solid var(--line);background:var(--card);border-radius:20px;font-size:14px;font-family:var(--mono)}
+.tab[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tab:focus-visible,.chip:focus-visible,.fn:focus-visible,input:focus-visible,.copy:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+input[type=search]{font:inherit;font-size:16px;width:100%;max-width:420px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.explorer{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:760px){.explorer{grid-template-columns:minmax(0,1fr)}}
+.list{display:flex;flex-direction:column;gap:2px;max-height:620px;overflow-y:auto;padding-right:4px}
+.fn{display:flex;justify-content:space-between;gap:8px;text-align:left;min-height:40px;padding:7px 10px;border:0;border-radius:4px;background:transparent;font-family:var(--mono);font-size:14px}
+.fn:hover{background:var(--card)}
+.fn[aria-current=true]{background:var(--teal);color:#fff}
+.fn small{opacity:.7;font-family:"Libre Franklin",sans-serif}
+.detail{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px}
+.detail h3{font-family:var(--mono);font-size:20px;margin:0;overflow-wrap:anywhere}
+.detail .sig{font-family:var(--mono);color:var(--soft);font-size:14px;overflow-wrap:anywhere}
+.detail p{margin:12px 0}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid currentColor;margin-right:6px}
+.tag.D,.tag.A{color:var(--soft)}.tag.E{color:var(--claret)}.tag.DE{color:var(--teal)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:8px}
+.cols h4{margin:0 0 6px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:34px;padding:4px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);font-family:var(--mono);font-size:13px;text-align:left}
+.chip span{color:var(--soft)}
+.none{color:var(--soft);font-size:14px}
+.flows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:28px}
+.flow h3{font-size:19px;margin:0 0 10px}
+.step{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.lane{font-size:12px;font-weight:600;padding-top:3px}
+.lane.D{color:var(--soft)}.lane.E{color:var(--claret)}.lane.S{color:var(--teal)}
+.step p{margin:2px 0 0;font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:13px;color:var(--soft)}
+td:first-child{font-family:var(--mono);overflow-wrap:anywhere}
+.cmd{position:relative;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-top:10px}
+.cmd pre{margin:0;font-family:var(--mono);font-size:13.5px;line-height:1.7}
+.copy{position:absolute;top:8px;right:8px;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--soft);font-family:"Libre Franklin",sans-serif}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<h1>Two experiment scripts drive one small estimator core</h1>
+<p class="lede">The project has 11 Python files and 91 functions. Click any box to see what that file calls (teal) and what calls it (claret). The explorer further down goes to single functions.</p>
+
+<div class="mapwrap">
+<figure>
+<div class="svgbox"><svg class="map" id="map" viewBox="0 0 900 560" role="img" aria-label="Module map: the accuracy and performance experiment scripts, the tests and the plotting script call the library modules spark_runner, estimator, data_generator, theory, metrics and load_bins; spark_runner runs estimator functions on the executors; the scripts write result CSVs, which plots.py turns into the figures used by the report."></svg></div>
+<figcaption>Arrows point from caller to callee, and from a writer to the file it writes. Thin grey arrows belong to the other files. Dashed boxes are files on disk, not code.</figcaption>
+<div class="key"><span><i style="border-color:var(--teal)"></i>calls / writes</span><span><i style="border-color:var(--claret)"></i>called by / read by</span><span><i style="border-color:var(--claret);border-top-width:2px"></i>red outline: a script you run</span></div>
+</figure>
+<aside id="side" aria-live="polite"></aside>
+</div>
+
+<h2>Every function, with its callers</h2>
+<p class="lede">Pick a file, then a function. Every name under "Calls" and "Called by" is a link. Tags show where the code runs: <span class="tag D">driver</span> on the Spark driver or in a single process, <span class="tag E">executor</span> inside Spark tasks, one per machine, <span class="tag DE">driver → executors</span> starts executor work from the driver, and small helpers marked <span class="tag A">driver and executors</span> run in both places.</p>
+<input type="search" id="q" placeholder="Search functions, e.g. local_step or coordinator" aria-label="Search functions">
+<div class="tabs" id="tabs" role="group" aria-label="Files"></div>
+<div class="explorer">
+<div class="list" id="list"></div>
+<div class="detail" id="detail" aria-live="polite"></div>
+</div>
+
+<h2>What happens when you run it</h2>
+<p class="lede">The same core runs two ways. Accuracy runs batch 200 independent trials into one Spark job. Performance runs time a single execution with a real shuffle to one coordinator partition.</p>
+<div class="flows" id="flows"></div>
+
+<h2>Files: what each one reads and writes</h2>
+<div class="scroll"><table class="stack" id="files"><thead><tr><th>File</th><th>Role</th><th>Reads</th><th>Writes</th></tr></thead><tbody></tbody></table></div>
+
+<h2>Run it</h2>
+<p>Everything except the plots and the non-Spark tests runs in WSL through <code>scripts/run_wsl.sh</code>, which activates the Linux venv and sets <code>SPARK_LOCAL_IP</code> and <code>JAVA_HOME</code>.</p>
+<div class="cmd"><button class="copy" id="copy">Copy</button><pre id="cmds">bash scripts/run_wsl.sh -m pytest tests -q
+bash scripts/run_wsl.sh -m countones.accuracy_experiments main sweep machines layout epst density bins
+bash scripts/run_wsl.sh -m countones.performance_experiments
+python -m countones.plots
+python data/generate_synthetic.py --help</pre></div>
+</main>
+
+<script>
+{
+const MODS=[
+ ['gen','data/generate_synthetic.py','Writes the stored .bin datasets and their manifest',0,0,'entry'],
+ ['acc','countones/accuracy_experiments.py','Entry point: every accuracy experiment',0,1,'entry'],
+ ['perf','countones/performance_experiments.py','Entry point: timing, speedup, shuffle, memory',0,2,'entry'],
+ ['test','tests/test_estimator.py','23 pytest checks, incl. Spark vs reference',0,3,'entry'],
+ ['plots','countones/plots.py','Entry point: turns CSVs into figures',0,4,'entry'],
+ ['lb','data/load_bins.py','Reads and verifies stored .bin files',1,0,'lib'],
+ ['dg','countones/data_generator.py','Builds the input, one partition per machine',1,1,'lib'],
+ ['spark','countones/spark_runner.py','Starts Spark; runs batched trials',1,2,'lib'],
+ ['est','countones/estimator.py','The sampling algorithms: local step + coordinator',1,3,'lib'],
+ ['th','countones/theory.py','Formulas from Lecture 3',1,4,'lib'],
+ ['met','countones/metrics.py','Success rates, Wilson CI, Spark REST metrics',1,5,'lib'],
+ ['bins','data/synthetic/*/','.bin files + manifest.csv',2,0,'art'],
+ ['csv','results/*.csv','accuracy_*, performance_*',2,1,'art'],
+ ['fig','results/figures/','PNG + PDF figures',2,2,'art'],
+ ['rep','report/report.tex','The written report',2,3,'art']];
+const M=Object.fromEntries(MODS.map(m=>[m[0],{k:m[0],file:m[1],role:m[2],col:m[3],row:m[4],kind:m[5]}]));
+const short=k=>M[k].file.split('/').pop();
+
+const F=[
+['gen','regimes','n, t, eps, well, below','D','Which K values to generate for one n and t: uniform, moderate, just above, well above and below the promise.',[]],
+['gen','write_bin','path, n, K, seed','D','Streams an n-bit file with exactly K ones at random positions; returns its sha256.',[]],
+['gen','fmt_n','n','D','Formats n for file names.',[]],
+['gen','fmt_t','t','D','Formats t for file names.',[]],
+['gen','main','argv','D','Generates one tier (tiny, small, large) and writes its manifest.csv.',['gen.regimes','gen.write_bin','gen.fmt_n','gen.fmt_t']],
+['lb','load_bin','path, n','D','Loads a whole .bin file as a 0/1 array (bit i is byte i>>3, bit i&7).',[]],
+['lb','load_manifest','folder','D','Rows of a tier\'s manifest.csv: file, n, K, density, t, regime, seed, sha256.',[]],
+['lb','verify','folder','D','Checks each file\'s sha256 and its number of ones against the manifest.',['lb.load_manifest','lb.load_bin']],
+['th','s_theory','n, t, eps','D','The lecture\'s sample size 9 ln n / (t ε²).',[]],
+['th','s_theory_tight','n, t, eps','D','The bound before simplifying: 3(ln 2 + 2 ln n) / (t ε²). Used for the report\'s comparison, not by the experiments.',[]],
+['th','sample_size','n, t, eps, ratio','D','The integer s an experiment uses: ceil(ratio × s_theory).',['th.s_theory']],
+['th','chernoff_failure_bound','mean_x, eps','D','Chernoff bound 2·exp(−ε²·E[X]/3), capped at 1.',[]],
+['th','_success_from_binomial','trials, prob, scale, K, eps','D','P[|scale·X − K| ≤ εK] for X ~ Bin(trials, prob), computed from the binomial CDF.',[]],
+['th','exact_success','variant, n, K, s, eps','D','Exact success probability for exact_wr (X ~ Bin(s, K/n)) and bern_ht (X ~ Bin(K, s/n)).',['th._success_from_binomial']],
+['th','estimator_variance','variant, n, K, s','D','Closed-form Var(Y) for exact_wr and bern_ht.',[]],
+['dg','Plan','dataclass','D','Describes an input without holding its bits: n, K, z, per-machine sizes n_i and one counts k_i, seed, layout, optional .bin path. Small enough to send to every machine.',[]],
+['dg','split_sizes','n, z, balance, align','D','Machine sizes n_i: balanced, or skewed with n_i ∝ 1/(i+1).',[]],
+['dg','split_ones','sizes, K, layout, rng','D','Ones per machine k_i: random (multivariate hypergeometric), clustered (packed onto the first machines) or proportional (used for n ≥ 10⁹).',['dg.split_ones']],
+['dg','make_plan','n, density, K, z, balance, layout, data_seed','D','Builds a Plan for a synthetic input on the driver. It never creates the bits themselves.',['dg.split_sizes','dg.split_ones','dg.Plan']],
+['dg','generate_partition','pid, n_i, k_i, data_seed','E','Creates one machine\'s bits from its seed: exactly k_i ones at random positions, packed 8 per byte, built in 2²⁴-bit chunks.',[]],
+['dg','plan_from_bin','path, n, K, z','D','Builds a Plan that splits a stored .bin file into z byte-aligned slices.',['dg.split_sizes','dg.Plan']],
+['dg','read_partition','pid, path, offset_bits, n_i','E','Reads only this machine\'s byte range of a .bin file.',[]],
+['dg','build_local','plan','D','All partitions in one process. Used by the tests, the reference run and the layout figure.',['dg.generate_partition','dg.read_partition']],
+['dg','build_rdd','sc, plan','DE','The Spark input: parallelize z small specs, then each executor generates or reads its own partition. Nothing is collected to the driver.',['dg.generate_partition','dg.read_partition']],
+['est','bits_at','packed, pos','E','Reads the bits at given positions straight from the packed bytes, without unpacking.',[]],
+['est','bernoulli_rate','variant, n, s','A','Keep probability: s/n, or min(1, 2(s/n) ln n) for bern_oversample.',[]],
+['est','quota','variant, n, s, z, n_i','A','Fixed draws per machine: ⌊s/z⌋ for quota_naive and quota_pooled, ⌈s·n_i/n⌉ for quota_stratified.',[]],
+['est','trial_rng','sample_seed, config_id, trial, pid','A','An independent random stream per (setting, trial, machine), so trials are independent and reproducible.',[]],
+['est','local_bernoulli','packed, n_i, p, rng, method, keep_sample','E','Keeps each local bit with probability p: a Binomial count plus positions, Geometric gaps for dense rates, or one coin per bit (scan). Returns ones and sample size.',['est.bits_at']],
+['est','local_with_replacement','packed, n_i, m, rng, keep_sample','E','Draws m positions with replacement and counts the ones among them.',['est.bits_at']],
+['est','local_step','part, variant, n, s, z, sample_seed, config_id, trials, quotas, method','E','One machine\'s work for a batch of trials. Returns a (trials × 3) array: ones, sample size, partial estimate.',['est.bernoulli_rate','est.quota','est.trial_rng','est.local_bernoulli','est.local_with_replacement']],
+['est','coordinator_quotas','n, s, sizes, sample_seed, config_id, trials','D','exact_wr round 1: draws s_i ~ Multinomial(s, n_i/n) per trial, to broadcast to the machines.',['est.trial_rng']],
+['est','coordinator_estimate','variant, n, s, ones, size, partial, rng','D','The final estimate from the summed counts: nX/s, nX/|A|, a hypergeometric subsample of exactly s, or Σ n_i X_i / s_i.',[]],
+['est','run_reference','parts, variant, n, s, sample_seed, config_id, trials, method','D','The same computation without Spark. The tests compare the Spark output with it.',['est.coordinator_quotas','est.local_step','est.finish_trials']],
+['est','finish_trials','agg, variant, n, s, sample_seed, config_id, trials','D','Turns the summed per-trial counts into one estimate per trial.',['est.coordinator_estimate','est.trial_rng']],
+['spark','_prepare_env','','D','Sets PYSPARK_PYTHON and PYTHONPATH; on Windows also JDK 17 and a short temp directory.',[]],
+['spark','get_spark','cores, app, driver_mem, ui','D','Starts Spark in local[cores] mode and returns the SparkContext.',['spark._prepare_env']],
+['spark','run_trials_spark','sc, rdd, plan, variant, s, trials, sample_seed, config_id, method','DE','One setting, many trials: broadcast the quotas, map local_step on the executors, treeReduce the arrays, finish on the driver.',['est.coordinator_quotas','est.local_step','est.finish_trials']],
+['spark','run_many_spark','sc, rdd, plan, jobs, trials, sample_seed, method','DE','Every setting for one input in a single Spark job. Same pattern as run_trials_spark, batched for speed.',['est.coordinator_quotas','est.local_step','est.finish_trials']],
+['spark','materialise','rdd','DE','Caches the input and counts its ones as a sanity check. Returns the seconds taken and K.',[]],
+['met','wilson','successes, trials, z','D','95% Wilson interval for a success rate.',[]],
+['met','summarise_trials','rows, K, s, eps','D','One row per setting: success rate and CI, error statistics, bias, SD, sample-size statistics, shortfall and fallback rates.',['met.wilson']],
+['met','_get','url','D','GET request to Spark\'s REST API.',[]],
+['met','stage_metrics','sc, job_group','D','Sums shuffle, result and runtime metrics over all stages of a job group.',['met._get']],
+['met','executor_memory','sc','D','JVM memory used and peak, from the REST API.',['met._get']],
+['met','cached_rdd_bytes','sc','D','Size of the cached input in memory.',['met._get']],
+['acc','config_id','*parts','D','A stable integer id for a setting (crc32), used to seed its random streams.',[]],
+['acc','default_z','n','D','8 machines, or 64 for n ≥ 10⁹.',[]],
+['acc','run_input','sc, plan, settings, trials, variants, exp, raw_rows, extra, cap_at_n','DE','The core of every accuracy experiment: builds and caches the RDD, computes s per setting (capped at n), runs every setting in one Spark job, summarises the results and adds the theory columns.',['acc.config_id','dg.build_rdd','spark.materialise','est.bernoulli_rate','th.s_theory','th.sample_size','spark.run_many_spark','met.summarise_trials','th.exact_success','th.chernoff_failure_bound','th.estimator_variance']],
+['acc','exp_main','sc, trials, variants','D','n from 10³ to 10⁹ × three densities, at s = s_theory.',['acc.default_z','dg.make_plan','acc.run_input']],
+['acc','exp_sweep','sc, trials, variants','D','s/s_theory from 0.01 to 2, at n = 10⁶ and 10⁸.',['dg.make_plan','acc.run_input']],
+['acc','exp_machines','sc, trials, variants','D','z = 1 to 2048 machines.',['dg.make_plan','acc.run_input']],
+['acc','exp_layout','sc, trials, variants','D','Random or clustered ones × balanced or skewed machine sizes.',['dg.make_plan','acc.run_input']],
+['acc','exp_epst','sc, trials, variants','D','Grid of t × ε.',['dg.make_plan','acc.run_input']],
+['acc','exp_density','sc, trials, variants','D','True density from 0.01 to 0.9 under promise t = 0.1.',['dg.make_plan','acc.run_input']],
+['acc','exp_bins','sc, trials, variants','D','Every stored .bin file listed in the manifests.',['acc.default_z','lb.load_manifest','dg.plan_from_bin','acc.run_input']],
+['acc','main','argv','D','Parses arguments, starts Spark, runs the chosen experiments through the EXPERIMENTS table and writes the CSVs.',['spark.get_spark','acc.exp_main','acc.exp_sweep','acc.exp_machines','acc.exp_layout','acc.exp_epst','acc.exp_density','acc.exp_bins']],
+['perf','_rss_bytes','','E','Peak memory of the Python worker running this task.',[]],
+['perf','perf_local','part, variant, method, comm, n, s, z, cid, trial, quotas','E','One machine\'s step for one timed execution; also records local time and memory. Returns (0, message), so every message goes to one coordinator key.',['est.bernoulli_rate','est.quota','est.trial_rng','est.local_bernoulli','est.local_with_replacement','perf._rss_bytes']],
+['perf','merge','a, b','E','Combines two messages inside reduceByKey: sums counts and joins samples.',[]],
+['perf','coordinate','variant, n, s, msg, rng','D','Coordinator step: the final estimate from the merged message.',['est.coordinator_estimate']],
+['perf','time_once','sc, rdd, plan, algo, trial, cid','DE','Times one execution: optional quota broadcast (round 0), map perf_local, reduceByKey(merge) into 1 partition, collect, coordinate. Then reads the stage metrics.',['th.sample_size','est.trial_rng','est.coordinator_quotas','perf.perf_local','perf.merge','perf.coordinate','met.stage_metrics']],
+['perf','bench_input','sc, plan, cores, reps, exp, algos','D','Builds and caches one input, then does 1 warm-up and reps measured runs of every algorithm.',['dg.build_rdd','spark.materialise','met.cached_rdd_bytes','met.executor_memory','perf.time_once']],
+['perf','run','exps, cores_list, sizes, reps, algos','D','Loops over core counts (one Spark session each) and the strong, weak and parts experiments; writes the CSVs.',['spark.get_spark','dg.make_plan','perf.bench_input','perf.summarise']],
+['perf','summarise','df','D','Medians per configuration, speedup T₁/T_p, efficiency, framework share.',[]],
+['perf','main','argv','D','Parses arguments. --summarise-only rebuilds the summary from the runs CSV.',['perf.run','perf.summarise']],
+['plots','fmt_n','n','D','Formats n as 10^k for labels.',[]],
+['plots','_save','fig, name','D','Writes a figure as PNG and PDF to results/figures.',[]],
+['plots','_load','name','D','Reads a results CSV if it exists.',[]],
+['plots','_variant_lines','ax, df, x, y, lo, hi, variants','D','One line per variant, with fixed colours and markers and an optional CI band.',[]],
+['plots','_algo_color','a','D','Fixed colour per performance algorithm.',[]],
+['plots','fig_main','','D','main_error_vs_n: error at s = s_theory against n.',['plots._load','plots._save','plots._variant_lines']],
+['plots','fig_sweep','','D','sweep_success / sweep_error: success and error against s/s_theory.',['plots._load','plots._save','plots._variant_lines','plots.fmt_n']],
+['plots','fig_machines','','D','machines_bias and machines_success: bias and sample size against z.',['plots._load','plots._save','plots._variant_lines']],
+['plots','fig_undersampling_hist','','D','Histogram of the realised Bernoulli sample size. Reads raw/accuracy_main_trials.csv.gz directly.',['plots._save']],
+['plots','fig_density','','D','density_success: success against the true density.',['plots._load','plots._save','plots._variant_lines']],
+['plots','fig_layout','','D','layout_bias_z8 / z64: bias for the four placements.',['plots._load','plots._save']],
+['plots','fig_performance','','D','strong_time, strong_speedup, strong_efficiency, framework share, phase breakdown, communication, partitions and weak scaling.',['plots._algo_color','plots._load','plots._save','plots.fmt_n']],
+['plots','fig_data_layouts','','D','Toy picture of the four input placements.',['dg.make_plan','dg.build_local','plots._save']],
+['plots','main','','D','Draws every figure.',['plots.fig_data_layouts','plots.fig_main','plots.fig_sweep','plots.fig_machines','plots.fig_undersampling_hist','plots.fig_density','plots.fig_layout','plots.fig_performance']],
+['test','test_generator_exact_K','balance, layout','D','The generator places exactly K ones for every layout.',['dg.make_plan','dg.build_local']],
+['test','test_generator_reproducible','','D','The same seed gives the same bits.',['dg.make_plan','dg.build_local']],
+['test','test_bits_at_matches_unpack','','D','bits_at agrees with numpy unpackbits.',['est.bits_at']],
+['test','test_file_partitions_match_manifest','','D','Byte-range reads of a stored bin add up to the manifest\'s K.',['lb.load_manifest','dg.plan_from_bin','dg.build_local']],
+['test','test_full_sampling_is_exact','variant','D','With s = n every Bernoulli variant returns K exactly.',['dg.make_plan','dg.build_local','est.run_reference']],
+['test','test_local_methods_agree_in_distribution','method','D','The binomial, geometric and scan samplers give the same distribution.',['dg.make_plan','dg.build_local','est.run_reference']],
+['test','test_unbiased_or_known_bias','variant','D','Every variant is unbiased, or has its known bias.',['dg.make_plan','dg.build_local','est.run_reference']],
+['test','test_quota_naive_collapses_when_z_exceeds_s','','D','quota_naive returns 0 when z > s.',['dg.make_plan','dg.build_local','est.run_reference']],
+['test','test_exact_wr_draws_exactly_s','','D','exact_wr always draws exactly s.',['dg.make_plan','dg.build_local','est.run_reference']],
+['test','test_theory_numbers','','D','s_theory, sample_size and the bounds match hand-computed values.',['th.s_theory','th.sample_size','th.exact_success','th.chernoff_failure_bound']],
+['test','test_spark_matches_reference','','DE','Spark gives exactly the same estimates as the in-process reference (skipped with SKIP_SPARK=1).',['dg.make_plan','dg.build_local','dg.build_rdd','est.run_reference','spark.get_spark','spark.materialise','spark.run_trials_spark']]];
+
+const FN={};F.forEach(([m,n,a,w,d,c])=>FN[m+'.'+n]={id:m+'.'+n,m,n,a,w,d,c,by:[]});
+Object.values(FN).forEach(f=>f.c.forEach(t=>FN[t]&&FN[t].by.push(f.id)));
+
+/* module edges: cross-module calls, plus file reads and writes */
+const E={};
+const addE=(a,b,l)=>{const k=a+'>'+b;(E[k]=E[k]||{a,b,l:[]}).l.push(l)};
+Object.values(FN).forEach(f=>f.c.forEach(t=>{const tm=t.split('.')[0];if(tm!==f.m){const k=f.m+'>'+tm;if(!(E[k]&&E[k].l.includes(t.split('.')[1])))addE(f.m,tm,t.split('.')[1])}}));
+[['gen','bins','writes .bin + manifest'],['dg','bins','read_partition'],['lb','bins','reads manifest + bins'],['acc','csv','writes accuracy_*.csv'],['perf','csv','writes performance_*.csv'],['csv','plots','read by plots'],['plots','fig','writes PNG + PDF'],['fig','rep','included'],['csv','rep','numbers quoted']].forEach(e=>addE(...e));
+const EDGES=Object.values(E);
+
+const svg=document.getElementById('map'),NS='http://www.w3.org/2000/svg';
+const W=900,H=560,BW=176,BH=58,X=[0,362,724],TOP=30;
+const counts=[0,0,0];MODS.forEach(m=>counts[m[3]]++);
+const pos=k=>{const m=M[k],n=counts[m.col],gap=(H-TOP)/n;return{x:X[m.col],y:TOP+gap*m.row+(gap-BH)/2}};
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e};
+const geo=e=>{
+ const A=pos(e.a),B=pos(e.b),ca=M[e.a].col,cb=M[e.b].col;
+ if(ca===cb){const x=A.x+BW,y1=A.y+BH/2,y2=B.y+BH/2,bend=36+Math.abs(M[e.a].row-M[e.b].row)*10;
+  return{d:`M${x},${y1} C${x+bend},${y1} ${x+bend},${y2} ${x+3},${y2}`,pt:t=>({x:x+bend*0.75,y:y1+(y2-y1)*t}),side:'r'}}
+ const fwd=cb>ca,x1=fwd?A.x+BW:A.x,x2=fwd?B.x-3:B.x+BW+3,y1=A.y+BH/2,y2=B.y+BH/2,dx=(x2-x1)*0.5;
+ const P=(t)=>{const u=1-t;const cx1=x1+dx,cx2=x2-dx;return{x:u*u*u*x1+3*u*u*t*cx1+3*u*t*t*cx2+t*t*t*x2,y:u*u*u*y1+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y2}};
+ return{d:`M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`,pt:P,side:fwd?'f':'b'}};
+
+const defs=el('defs',{});
+[['ag','currentColor'],['at','var(--teal)'],['ac','var(--claret)']].forEach(([id,c])=>{const mk=el('marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse'},defs);el('path',{d:'M0,0 L10,5 L0,10 z',style:`fill:${c}`},mk)});
+['Scripts you run','Library modules','Files on disk'].forEach((t,i)=>el('text',{x:X[i],y:14,class:'colhead'}).textContent=t);
+const gE=el('g',{}),gB=el('g',{}),gL=el('g',{});
+EDGES.forEach(e=>{e.g=geo(e);e.p=el('path',{d:e.g.d,class:'e','marker-end':'url(#ag)',style:'color:var(--ink)'},gE)});
+MODS.forEach(([k])=>{const m=M[k],p=pos(k),g=el('g',{class:'box '+m.kind,tabindex:0,role:'button','aria-label':m.file},gB);
+ el('rect',{x:p.x,y:p.y,width:BW,height:BH,rx:6},g);
+ const nm=m.kind==='art'?m.file:short(k),ft=el('text',Object.assign({x:p.x+10,y:p.y+24,class:'f'},nm.length>19?{textLength:BW-18,lengthAdjust:'spacingAndGlyphs'}:{}),g);ft.textContent=nm;
+ const r=el('text',{x:p.x+10,y:p.y+44,class:'r'},g);r.textContent=m.role.length>24?m.role.slice(0,23)+'…':m.role;
+ g.addEventListener('click',()=>selMod(k,true));g.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();selMod(k,true)}});
+ m.g=g});
+
+const labTxt=l=>{let t=l[0],i=1;while(i<l.length&&(t+' · '+l[i]).length<=20){t+=' · '+l[i];i++}if(i<l.length)t+=' +'+(l.length-i);return t.length>24?t.slice(0,23)+'…':t};
+let cur=null;
+function selMod(k,fromMap){
+ cur=k;gL.replaceChildren();
+ MODS.forEach(([j])=>M[j].g.classList.toggle('sel',j===k));
+ const near=new Set([k]);
+ EDGES.forEach(e=>{const o=e.a===k,i=e.b===k;e.p.setAttribute('class','e'+(o?' out':i?' in':''));
+  e.p.setAttribute('marker-end',o?'url(#at)':i?'url(#ac)':'url(#ag)');
+  if(o||i){near.add(o?e.b:e.a);gE.appendChild(e.p);
+   /* label sits in the gap beside the OTHER module, at its height: one label per box, never on a box */
+   const other=o?e.b:e.a,P=pos(other),txt=labTxt(e.l),w=txt.length*7.6+14,y=P.y+BH/2;
+   const g=el('g',{class:'lab '+(o?'out':'in')},gL);
+   let x;if(e.g.side==='r'){const q=e.g.pt(0.5);x=q.x+6}else x=M[other].col>M[k].col?P.x-w-10:P.x+BW+10;
+   el('rect',{x,y:y-21,width:w,height:20,rx:10},g);el('text',{x:x+7,y:y-7},g).textContent=txt}});
+ MODS.forEach(([j])=>M[j].g.classList.toggle('dim',!near.has(j)));
+ side(k);
+ if(fromMap&&M[k].kind!=='art'){selTab(k);}
+}
+function side(k){
+ const m=M[k],o=EDGES.filter(e=>e.a===k),i=EDGES.filter(e=>e.b===k);
+ const li=(e,x)=>`<li><b>${short(x)}</b><br>${e.l.join(', ')}</li>`;
+ document.getElementById('side').innerHTML=`<h3>${m.file}</h3><p class="role">${m.role}</p>`+
+  (m.kind!=='art'?`<p class="role">${F.filter(f=>f[0]===k).length} functions. The explorer below lists them.</p>`:'')+
+  `<h4 style="color:var(--teal)">${m.kind==='art'?'Goes to':'Calls / writes'}</h4><ul>${o.map(e=>li(e,e.b)).join('')||'<li class="none">nothing outside this file</li>'}</ul>`+
+  `<h4 style="color:var(--claret)">${m.kind==='art'?'Comes from':'Called by / read by'}</h4><ul>${i.map(e=>li(e,e.a)).join('')||'<li class="none">nobody: you run it</li>'}</ul>`;
+}
+
+/* explorer */
+const CODE=MODS.filter(m=>m[5]!=='art').map(m=>m[0]);
+const tabs=document.getElementById('tabs'),list=document.getElementById('list'),det=document.getElementById('detail'),q=document.getElementById('q');
+const WN={D:'driver',E:'executor',DE:'driver → executors',A:'driver and executors'};
+tabs.innerHTML=CODE.map(k=>`<button class="tab" id="t-${k}" data-k="${k}" aria-pressed="false">${short(k)}</button>`).join('');
+let tab=null,fsel=null;
+function selTab(k){tab=k;q.value='';tabs.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));renderList();const first=Object.values(FN).find(f=>f.m===k&&f.by.length===0&&f.n==='main')||Object.values(FN).find(f=>f.m===k);selFn(first.id,false)}
+function renderList(){
+ const s=q.value.trim().toLowerCase();
+ const items=Object.values(FN).filter(f=>s?(f.n.toLowerCase().includes(s)||f.d.toLowerCase().includes(s)):f.m===tab);
+ list.innerHTML=items.map(f=>`<button class="fn" id="f-${f.id.replace('.','-')}" data-id="${f.id}" aria-current="${f.id===fsel}">${f.n}<small>${s?short(f.m):WN[f.w]}</small></button>`).join('')||'<p class="none">No function matches.</p>';
+}
+const chip=id=>{const f=FN[id];return `<button class="chip" data-id="${id}">${f.m===FN[fsel].m?'':`<span>${short(f.m).replace('.py','')}.</span>`}${f.n}</button>`};
+function selFn(id,scroll){
+ fsel=id;const f=FN[id];
+ if(!q.value&&f.m!==tab){tab=f.m;tabs.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===tab));}
+ renderList();
+ det.innerHTML=`<h3>${f.n}</h3><div class="sig">${M[f.m].file} · ${f.n}(${f.a})</div><p><span class="tag ${f.w}">${WN[f.w]}</span>${f.d}</p>
+ <div class="cols"><div><h4 style="color:var(--teal)">Calls</h4><div class="chips">${f.c.map(chip).join('')||'<span class="none">No project functions (only numpy, Spark or the standard library).</span>'}</div></div>
+ <div><h4 style="color:var(--claret)">Called by</h4><div class="chips">${f.by.map(chip).join('')||'<span class="none">'+(f.n==='main'?'You run it from the command line.':f.m==='test'?'pytest.':'Not called by project code.')+'</span>'}</div></div></div>`;
+ if(cur!==f.m)selMod(f.m,false);
+ const b=document.getElementById('f-'+id.replace('.','-'));if(b&&scroll!==false)b.scrollIntoView({block:'nearest'});
+}
+tabs.addEventListener('click',e=>{const b=e.target.closest('.tab');if(b){selTab(b.dataset.k);selMod(b.dataset.k,false)}});
+list.addEventListener('click',e=>{const b=e.target.closest('.fn');if(b)selFn(b.dataset.id)});
+det.addEventListener('click',e=>{const b=e.target.closest('.chip');if(b){q.value='';selFn(b.dataset.id)}});
+q.addEventListener('input',()=>{renderList()});
+
+/* flows */
+const FLOWS=[
+ ['One accuracy experiment (e.g. main)',[
+  ['D','acc.main','Parses the experiment names and starts local Spark with get_spark.'],
+  ['D','acc.exp_main','For each n and density, make_plan builds a Plan: only the z machine sizes and one counts, no bits.'],
+  ['E','dg.build_rdd','Ships the z small specs; every executor runs generate_partition and keeps its packed bits.'],
+  ['E','spark.materialise','Caches the input and counts its ones, checking that K is right.'],
+  ['D','acc.run_input','Computes s for every setting with theory.sample_size, capped at n.'],
+  ['D','spark.run_many_spark','Draws exact_wr quotas (coordinator_quotas) and broadcasts every setting to the executors.'],
+  ['E','est.local_step','On each machine and for each of the 200 trials: local_bernoulli or local_with_replacement, reading bits with bits_at.'],
+  ['S','spark.run_many_spark','treeReduce(np.add) sums the per-machine arrays: the single communication round.'],
+  ['D','est.finish_trials','coordinator_estimate turns the summed counts of each trial into an estimate Y.'],
+  ['D','met.summarise_trials','Success rate, Wilson CI and error statistics; run_input adds exact_success and the Chernoff bound, then writes results/accuracy_main.csv.'],
+  ['D','plots.main','Later: reads the CSVs and writes results/figures, which the report includes.']]],
+ ['One timed execution (performance)',[
+  ['D','perf.main','Starts run: one Spark session per core count (1, 2, 4, 8).'],
+  ['D','perf.bench_input','make_plan + build_rdd + materialise, then 1 warm-up and 5 measured runs per algorithm.'],
+  ['D','perf.time_once','exact_wr only: coordinator_quotas + sc.broadcast, which is round 0.'],
+  ['E','perf.perf_local','Each machine does one trial\'s local step and records its own time and memory.'],
+  ['S','perf.merge','reduceByKey(merge) into 1 partition: a real shuffle to one coordinator, whose bytes Spark measures.'],
+  ['D','perf.coordinate','coordinator_estimate gives the estimate; stage_metrics reads shuffle bytes from the Spark REST API.'],
+  ['D','perf.summarise','Medians per configuration, speedup T₁/T_p and efficiency go to results/performance_summary.csv.']]]];
+const LN={D:'driver',E:'executors',S:'shuffle'};
+document.getElementById('flows').innerHTML=FLOWS.map(([t,s])=>`<div class="flow"><h3>${t}</h3>${s.map(([l,id,txt])=>`<div class="step"><div class="lane ${l}">${LN[l]}</div><div><button class="chip" data-id="${id}"><span>${short(FN[id].m).replace('.py','')}.</span>${FN[id].n}</button><p>${txt}</p></div></div>`).join('')}</div>`).join('');
+document.getElementById('flows').addEventListener('click',e=>{const b=e.target.closest('.chip');if(b){q.value='';selFn(b.dataset.id);document.getElementById('tabs').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}});
+
+/* files table */
+const FILES=[
+ ['data/generate_synthetic.py','Creates the stored datasets','—','data/synthetic/&lt;tier&gt;/*.bin, manifest.csv'],
+ ['data/load_bins.py','Reads and verifies stored bins','*.bin, manifest.csv','—'],
+ ['countones/theory.py','Lecture formulas','—','—'],
+ ['countones/data_generator.py','Builds the distributed input','byte ranges of *.bin (stored inputs only)','— (cached RDD in memory)'],
+ ['countones/estimator.py','The sampling algorithms','—','—'],
+ ['countones/spark_runner.py','Spark setup, batched trials','—','—'],
+ ['countones/metrics.py','Summaries and Spark metrics','Spark REST API (localhost:4040)','—'],
+ ['countones/accuracy_experiments.py','Runs the accuracy experiments','*.bin via manifests (bins experiment)','results/accuracy_*.csv, results/raw/*_trials.csv.gz'],
+ ['countones/performance_experiments.py','Runs the timing experiments','—','results/performance_runs.csv, performance_summary.csv'],
+ ['countones/plots.py','Draws all figures','results/*.csv, results/raw/accuracy_main_trials.csv.gz','results/figures/*.png, *.pdf'],
+ ['tests/test_estimator.py','pytest suite','data/synthetic/small','—'],
+ ['scripts/run_wsl.sh','Runs any of the above in WSL','—','—']];
+document.querySelector('#files tbody').innerHTML=FILES.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+
+document.getElementById('copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.getElementById('cmds').textContent);e.target.textContent='Copied'}catch(_){e.target.textContent='Select and copy'}setTimeout(()=>e.target.textContent='Copy',1600)});
+
+selTab('acc');selMod('acc',false);
+}
+</script>
+</body>
+</html>
