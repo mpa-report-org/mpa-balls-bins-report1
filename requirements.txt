@@ -1,0 +1,8 @@
+# Tested with Python 3.14 + JDK 17 (Spark 4.x does not support JDK 25) on Windows 11.
+pyspark==4.1.4
+numpy
+scipy
+pandas
+matplotlib
+psutil
+pytest

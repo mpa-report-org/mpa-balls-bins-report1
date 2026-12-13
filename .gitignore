@@ -5,3 +5,15 @@ data/synthetic/*
 
 __pycache__/
 *.pyc
+
+# local Python env, logs, Spark scratch
+.venv/
+logs/
+spark-warehouse/
+metastore_db/
+derby.log
+.pytest_cache/
+
+# generated experiment data: per-trial dumps and locally generated input bins
+results/raw/
+data/generated/
