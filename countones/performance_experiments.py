@@ -234,9 +234,12 @@ def summarise(df: pd.DataFrame) -> pd.DataFrame:
         k = (row["experiment"], row["algo"], row["n"], row["z"])
         return base.loc[k, col] / row[col] if k in base.index else np.nan
     agg["speedup_total"] = agg.apply(lambda r: sp(r, "total_s"), axis=1)
-    agg["speedup_local"] = agg.apply(lambda r: sp(r, "local_max_s"), axis=1)
     agg["efficiency_total"] = agg["speedup_total"] / agg["cores"]
-    agg["efficiency_local"] = agg["speedup_local"] / agg["cores"]
+    # ESTIMATE, not a measurement: if the z local steps were perfectly packed onto
+    # min(p, z) cores, the compute critical path would be local_sum / min(p, z). The rest of
+    # the wall time is Spark scheduling, (de)serialisation, shuffle and driver work.
+    agg["est_compute_path_s"] = agg["local_sum_s"] / np.minimum(agg["cores"], agg["z"])
+    agg["est_framework_share"] = 1 - (agg["est_compute_path_s"] + agg["coordinator_s"]) / agg["total_s"]
     return agg
 
 
@@ -247,7 +250,11 @@ def main(argv=None):
     ap.add_argument("--sizes", type=float, nargs="+", default=[1e6, 1e7, 1e8, 1e9])
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--algos", nargs="+", default=[a[0] for a in ALGOS])
+    ap.add_argument("--summarise-only", action="store_true", help="rebuild the summary from performance_runs.csv")
     a = ap.parse_args(argv)
+    if a.summarise_only:
+        summarise(pd.read_csv(RESULTS / "performance_runs.csv")).to_csv(RESULTS / "performance_summary.csv", index=False)
+        return
     algos = [x for x in ALGOS if x[0] in a.algos]
     run(set(a.experiments), sorted(a.cores), [int(n) for n in a.sizes], a.reps, algos)
 

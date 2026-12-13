@@ -243,7 +243,7 @@ def fig_performance():
     sizes = sorted(strong["n"].unique())
     for metric, ylab, name in [("total_s", "median wall time per execution (s)", "strong_time"),
                                ("speedup_total", "speedup T1/Tp (wall)", "strong_speedup"),
-                               ("speedup_local", "speedup of slowest local step", "strong_speedup_local"),
+                               ("est_framework_share", "est. share of wall time not spent computing", "strong_framework_share"),
                                ("efficiency_total", "efficiency speedup/p", "strong_efficiency")]:
         fig, axes = plt.subplots(1, len(sizes), figsize=(3.0 * len(sizes), 3.0), sharey=metric != "total_s")
         for ax, n in zip(np.atleast_1d(axes), sizes):

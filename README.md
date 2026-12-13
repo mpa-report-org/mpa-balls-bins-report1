@@ -115,6 +115,37 @@ python data/generate_synthetic.py --sizes 1000 --out data/synthetic/tiny
 python data/generate_synthetic.py --tier large --max-n 1e8      # 10^7, 10^8 (~110 MB)
 ```
 
+## Results at a glance
+
+Hardware: i7-8650U (4 cores / 8 threads) with 16 GB RAM, running WSL2 Ubuntu (8 vCPU,
+7.7 GB), PySpark 4.1.4 and OpenJDK 17. Every number below comes from `results/*.csv`.
+
+- **Accuracy at s = s_theory** (`accuracy_main.csv`): 200/200 successes for every variant,
+  density and n from 10⁴ to 10⁹. At n = 10³, s_theory > n, so s is capped at n. There the
+  Bernoulli variants read every bit (exact), while the with-replacement variants reach only
+  92.5–98 %.
+- **The bound is conservative** (`accuracy_sweep.csv`): at n = 10⁶, success drops below
+  100 % only at s ≤ 0.05 s_theory (K/n = 0.08 and 0.11). At K/n = 0.5 it holds down to
+  0.01 s_theory.
+- **Algorithm 2 undersamples**: with p = s/n, the realised |A| < s in 47.5–55 % of trials
+  (n = 10⁶). `bern_ht` stays unbiased, but at high density its spread is larger than
+  exact-s sampling: 0.0092 vs 0.0054 relative SD at K/n = 0.5. With 2000 trials the
+  `bern_ht` spread matches its formula (0.0079). `bern_ratio` and `bern_oversample` remove
+  the gap.
+- **Fixed per-machine quotas break** (`accuracy_machines.csv`, n = 10⁶, s = 1555):
+  `quota_naive` has bias −34.5 % at z = 1024 (2 % success) and −100 % at z = 2048, where
+  floor(s/z) = 0. `quota_pooled` also reaches −100 % at z = 2048. The Bernoulli variants,
+  `exact_wr` and `quota_stratified` stay within ±1.2 % bias at every z.
+- **Data placement** (`accuracy_layout.csv`): with clustered ones on skewed machines,
+  `quota_naive`/`quota_pooled` are off by −66 % (z = 8) and −93 % (z = 64). All other
+  variants stay unbiased.
+- **Performance** (`performance_summary.csv`): the sampling estimators are bound by
+  framework overhead. On 1 core one execution takes about 3.3–4.8 s even at n = 10⁶,
+  roughly 0.45 s of Spark cost per task. At n = 10⁹ on 8 cores, `bern_ht` takes 1.31 s,
+  exact counting 1.74 s, and the coin-per-bit scan 3.69 s (from 21.6 s on 1 core).
+  Communication per execution at n = 10⁸ is about 1.4 KB when sending counts and 6.5 KB
+  when shipping the sampled bits.
+
 ## Caveats for interpreting results
 
 - 200/200 successes means 100 % observed success. It does not show that the failure
