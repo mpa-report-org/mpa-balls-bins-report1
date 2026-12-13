@@ -1,0 +1,68 @@
+Rubric for Report 1
+Dear All,
+
+ 
+
+The main goal of your experiments and report is to investigate and evaluate the performance of an MPC (Massively Parallel Computation) algorithm. Four research projects are provided on the Canvas page for 2IMA35. You should choose one of these projects, study the corresponding algorithm, and implement it on your local machine.
+
+
+For the implementation, it is recommended that you use macOS or Linux. If your computer runs Windows, you can also use a Linux virtual machine (VM). You may implement your algorithm using PySpark, MPI, or another parallel computing platform that supports the fundamental MPC primitives: Map, Reduce, and Shuffle.
+
+Your implementation should reflect the parallel nature of the MPC model rather than simply provide a sequential implementation of the algorithm.
+The main purpose of the experiments is to evaluate how well your chosen algorithm performs in practice.
+
+Depending on the algorithm and the problem it solves, you may consider benchmarking several aspects, including:
+Running time: Measure the total execution time and, where possible, the time spent in different computational phases.
+Space usage: Analyze the memory required by the algorithm, including the memory used by individual workers and the overall memory consumption.
+
+
+Communication rounds: Measure or estimate the number of synchronization and communication rounds required to complete the computation.
+
+The main goal of your experiments and report is to investigate and evaluate the performance of an MPC (Massively Parallel Computation) algorithm. Four research projects are provided on the Canvas page for 2IMA35. You should choose one of these projects, study the corresponding algorithm, and implement it on your local machine.
+For the implementation, it is recommended that you use macOS or Linux. If your computer runs Windows, you can also use a Linux virtual machine (VM). You may implement your algorithm using PySpark, MPI, or another parallel computing platform that supports the fundamental MPC primitives: Map, Reduce, and Shuffle.
+
+Your implementation should reflect the parallel nature of the MPC model rather than simply provide a sequential implementation of the algorithm.
+The main purpose of the experiments is to evaluate how well your chosen algorithm performs in practice.
+
+Depending on the algorithm and the problem it solves, you may consider benchmarking several aspects, including:
+Running time: Measure the total execution time and, where possible, the time spent in different computational phases.
+Space usage: Analyze the memory required by the algorithm, including the memory used by individual workers and the overall memory consumption.
+Communication rounds: Measure or estimate the number of synchronization and communication rounds required to complete the computation.
+Communication cost: Investigate the amount of data exchanged between workers during the Shuffle or other communication phases.
+Output quality and correctness: Evaluate the quality of the output produced by your implementation and verify that it satisfies the algorithm’s theoretical guarantees.
+Scalability: Study how the algorithm performs as you increase the input size and, if your platform allows it, the number of workers or processes.
+In your report, clearly describe the algorithm you selected, the implementation choices you made, and the experimental setup. Explain the datasets and input sizes you used, the hardware and software environment, and the parameters of your experiments. Present your results using appropriate tables or figures, and discuss what they reveal about the algorithm’s performance, strengths, and limitations.
+The goal is not only to implement an algorithm, but also to understand its practical performance and how the MPC model’s parallel computation and communication primitives affect its efficiency.  Assessment:
+Assessment of the reports for 2IMA35 is based on an evaluation of various aspects, as listed below. The aspects are evaluated on a scale consis9ng of ﬁve possible scores, which can be interpreted as follows: For each aspect there is a short explanation about what “weak” means, and what you need to do get the score “excellent”. You can earn a maximum of 15 points for this reports based on scores for the listed aspects. Here’s a rough indication of how the scores are translated to the final number of points:
+
+• Several scores on the experiments are poor, other scores are mostly almost satisfactory ➔ final grade 
+
+• Most scores, in particular on the contents, are almost satisfactory ➔ final grade 
+
+• Most scores are decent, some may be almost satisfactory ➔ final grade 
+
+• Most score are good, some may be decent ➔ final grade 
+
+• Almost all scores are at least good, and most scores on the contents are excellent ➔ final grade 
+
+ Investigate the amount of data exchanged between workers during the Shuffle or other communication phases.
+Output quality and correctness: Evaluate the quality of the output produced by your implementation and verify that it satisfies the algorithm’s theoretical guarantees.
+Scalability: Study how the algorithm performs as you increase the input size and, if your platform allows it, the number of workers or processes.
+In your report, clearly describe the algorithm you selected, the implementation choices you made, and the experimental setup. Explain the datasets and input sizes you used, the hardware and software environment, and the parameters of your experiments. Present your results using appropriate tables or figures, and discuss what they reveal about the algorithm’s performance, strengths, and limitations.
+The goal is not only to implement an algorithm, but also to understand its practical performance and how the MPC model’s parallel computation and communication primitives affect its efficiency.  
+
+ 
+
+Assessment:
+Assessment of the reports for 2IMA35 is based on an evaluation of various aspects, as listed below. The aspects are evaluated on a scale consis9ng of ﬁve possible scores, which can be interpreted as follows: For each aspect there is a short explanation about what “weak” means, and what you need to do get the score “excellent”. You can earn a maximum of 15 points for this reports based on scores for the listed aspects. Here’s a rough indication of how the scores are translated to the final number of points:
+
+• Several scores on the experiments are poor, other scores are mostly almost satisfactory ➔ final grade 
+
+• Most scores, in particular on the contents, are almost satisfactory ➔ final grade 
+
+• Most scores are decent, some may be almost satisfactory ➔ final grade 
+
+• Most score are good, some may be decent ➔ final grade 
+
+• Almost all scores are at least good, and most scores on the contents are excellent ➔ final grade 
+
