@@ -87,13 +87,33 @@ def make_plan(n: int, density: float | None = None, K: int | None = None, z: int
     return Plan(n=n, K=K, z=z, sizes=sizes, ones=ones, data_seed=data_seed, layout=layout, balance=balance)
 
 
+GEN_CHUNK = 1 << 24  # bits per generation chunk (multiple of 8): bounds worker memory
+
+
 def generate_partition(pid: int, n_i: int, k_i: int, data_seed: int) -> Partition:
-    """Bits of one machine: exactly k_i ones at uniform positions among n_i (seeded)."""
+    """Bits of one machine: exactly k_i ones at uniform positions among n_i (seeded).
+
+    Streamed in chunks: k_i is split over the chunks by sequential hypergeometric draws,
+    then each chunk gets a uniform subset, so the result is a uniform k_i-subset of n_i.
+    """
     rng = np.random.default_rng(np.random.SeedSequence([data_seed, pid, n_i, k_i]))
-    bits = np.zeros(n_i, dtype=np.uint8)
-    if k_i:
-        bits[rng.choice(n_i, size=k_i, replace=False)] = 1
-    return (pid, n_i, k_i, np.packbits(bits, bitorder="little"))
+    out = []
+    left_n, left_k = n_i, k_i
+    while left_n > 0:
+        m = min(GEN_CHUNK, left_n)
+        if left_k == 0:
+            k = 0
+        elif left_k == left_n:
+            k = m
+        else:
+            k = int(rng.hypergeometric(left_k, left_n - left_k, m))
+        bits = np.zeros(m, dtype=np.uint8)
+        if k:
+            bits[rng.choice(m, size=k, replace=False)] = 1
+        out.append(np.packbits(bits, bitorder="little"))
+        left_n -= m
+        left_k -= k
+    return (pid, n_i, k_i, out[0] if len(out) == 1 else np.concatenate(out))
 
 
 def plan_from_bin(path: str | Path, n: int, K: int, z: int) -> Plan:
