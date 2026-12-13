@@ -32,6 +32,9 @@ python data/generate_synthetic.py --tier large
 # cap at whatever your machine handles comfortably
 python data/generate_synthetic.py --tier large --max-n 1e8
 
+# tiny tier used by the `bins` experiment (10^3 bits, below where sampling pays off)
+python data/generate_synthetic.py --sizes 1000 --out data/synthetic/tiny
+
 # custom: own sizes / thresholds / repetitions -> data/synthetic/custom/
 python data/generate_synthetic.py --sizes 1e4 1e6 --t 0.05 --reps 5
 
