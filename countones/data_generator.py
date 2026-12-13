@@ -66,7 +66,16 @@ def split_ones(sizes: list[int], K: int, layout: str, rng: np.random.Generator) 
     if K > sum(sizes):
         raise ValueError("K > n")
     if layout == "random":
-        return [int(x) for x in rng.multivariate_hypergeometric(np.asarray(sizes, dtype=np.int64), K, method="marginals")]
+        if sum(sizes) < 10**9:  # numpy's limit for multivariate_hypergeometric
+            return [int(x) for x in rng.multivariate_hypergeometric(np.asarray(sizes, dtype=np.int64), K, method="marginals")]
+        return split_ones(sizes, K, "proportional", rng)
+    if layout == "proportional":
+        # k_i = K n_i / n rounded by largest remainder (exact total); ones still uniform within
+        # each machine. Used for n >= 1e9, where the exact hypergeometric split is unavailable.
+        raw = np.asarray(sizes, dtype=np.float64) * K / sum(sizes)
+        out = np.floor(raw).astype(np.int64)
+        out[np.argsort(raw - out)[::-1][:K - int(out.sum())]] += 1
+        return [int(x) for x in out]
     if layout == "clustered":
         out, left = [], K
         for m in sizes:
@@ -84,6 +93,8 @@ def make_plan(n: int, density: float | None = None, K: int | None = None, z: int
     sizes = split_sizes(n, z, balance)
     rng = np.random.default_rng(np.random.SeedSequence([data_seed, n, K, z, 7]))
     ones = split_ones(sizes, K, layout, rng)
+    if layout == "random" and n >= 10**9:
+        layout = "proportional"  # recorded so the results show which split was used
     return Plan(n=n, K=K, z=z, sizes=sizes, ones=ones, data_seed=data_seed, layout=layout, balance=balance)
 
 
