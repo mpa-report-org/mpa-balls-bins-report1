@@ -91,13 +91,6 @@ sample size to fall below $s$ in about half of the runs without introducing bias
 (iii) poor speedup for the sampling steps, because their local work, $O(s/p)$, is tiny
 compared with Spark's per-task cost.
 
-\paragraph{Contributions.} A PySpark implementation with distributed, seeded input
-generation, seven sampling variants and per-trial reproducible randomness; 1{,}680
-accuracy settings of 200 trials each (336{,}000 estimator runs; all seven variants on every
-ablation axis); and 910 measured (plus 182 warm-up) executions on 1, 2, 4 and 8 cores with phase timings, shuffle bytes and memory. Code,
-raw summaries and figures are in the project repository (\texttt{README.md} describes how
-to reproduce everything).
-
 \section{Data sets and experiments}
 
 \subsection{Problem definition}\label{sec:problem}
@@ -111,7 +104,9 @@ $\varepsilon\in(0,1)$, the task is to output an estimate $\Khat$ with
 \]
 while reading far fewer than $n$ bits and communicating little between machines. We call
 one run of the estimator a \emph{trial} and count it as a success if
-$|\Khat-K|/K\le\varepsilon$. Throughout, $p$ denotes the number of cores Spark uses and
+$|\Khat-K|/K\le\varepsilon$. Repeating $R$ independent trials and taking the fraction of
+successes gives the empirical success rate, which estimates the probability in the
+guarantee above; we use $R=200$ (Section~\ref{sec:setup}). Throughout, $p$ denotes the number of cores Spark uses and
 $z$ the number of data partitions (machines), which can differ.
 
 \subsection{Dataset generation}\label{sec:data}
@@ -673,8 +668,7 @@ an independent random stream per (trial, machine), made the 336{,}000 accuracy r
 feasible. Comparing against exact binomial probabilities, rather than only against the
 Chernoff bound, turned "200 out of 200" into a quantitative check.
 
-\paragraph{What we would do differently.} We first ran PySpark on native Windows and lost
-time to its per-task interpreter start-up before moving to WSL; we would start in Linux. Our
+\paragraph{What we would do differently.} Our
 first speedup metric divided local compute times while the number of partitions stayed
 fixed, which measured nothing; we replaced it with the estimated framework share. Several
 figures needed a second pass (log axes with zero error, histogram ranges) after we had
