@@ -114,7 +114,7 @@ def run_input(sc, plan, settings, trials, variants, exp, raw_rows, extra=None, c
 
 def exp_main(sc, trials, variants):
     out, raw = [], []
-    for n in [10**3, 10**4, 10**5, 5 * 10**5, 10**6, 10**7, 10**8, 10**9]:
+    for n in [10**3, 10**4, 10**5, 10**6, 10**7, 10**8, 10**9]:
         for d in DENSITIES:
             plan = dg.make_plan(n, density=d, z=default_z(n), data_seed=DATA_SEED)
             out += run_input(sc, plan, [(T_PROMISE, EPS, 1.0)], trials, variants, "main", raw)

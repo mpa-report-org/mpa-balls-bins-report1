@@ -36,9 +36,18 @@ plt.rcParams.update({
 })
 
 
+STH = r"s_{\mathrm{th}}"   # mathtext for the theoretical sample size, as in the report
+
+
 def fmt_n(n) -> str:
+    """Input size as mathtext, e.g. 10**6 -> $10^{6}$."""
     e = int(round(np.log10(n)))
-    return f"10^{e}" if 10**e == n else f"{n:.1e}"
+    return f"$10^{{{e}}}$" if 10**e == n else f"${n:.1e}$"
+
+
+def fmt_ratio(r) -> str:
+    """s as a multiple of s_th, e.g. 0.05 -> $s = 0.05\\,s_{th}$, 1 -> $s = s_{th}$."""
+    return f"$s = {STH}$" if r == 1 else f"$s = {r:g}\\,{STH}$"
 
 
 def _save(fig, name):
@@ -76,15 +85,16 @@ def fig_sweep():
             dd = d[d["density"] == de]
             _variant_lines(ax, dd, "ratio", "success_rate", "success_ci_lo", "success_ci_hi")
             th = dd[dd["variant"] == "exact_wr"].sort_values("ratio")
-            ax.plot(th["ratio"], th["theory_success"], color="#555555", ls="--", lw=1, label="exact Bin(s, K/n)")
+            ax.plot(th["ratio"], th["theory_success"], color="#555555", ls="--", lw=1, label="exact binomial prediction")
             ax.axvline(1.0, color="#999999", lw=0.8, ls=":")
             ax.set_xscale("log")
             promise = "below" if de < 0.1 else ("near" if de < 0.2 else "above")
-            ax.set_title(f"K/n = {de:g} ({promise} promise t = 0.1)")
-            ax.set_xlabel("sample size s / s_theory (log)")
+            ax.set_title(f"$K/n = {de:g}$ ({promise} the promise $t = 0.1$)")
+            ax.set_xlabel(f"sample size as a fraction of the theory, $s/{STH}$ (log)")
         np.atleast_1d(axes)[0].set_ylabel("empirical success rate (200 trials)")
         np.atleast_1d(axes)[-1].legend(loc="lower right", frameon=False)
-        fig.suptitle(f"Success rate vs sample size, n = {fmt_n(n)}, eps = 0.2 (bands: 95% Wilson CI)")
+        fig.suptitle(f"How small can the sample be? Success rate against sample size, $n =$ {fmt_n(n)}, "
+                     r"$\varepsilon = 0.2$ (bands: 95% Wilson intervals)")
         _save(fig, f"sweep_success_n{n:.0e}".replace("+", ""))
 
         fig, axes = plt.subplots(1, len(dens), figsize=(3.3 * len(dens), 3.0), sharey=True)
@@ -94,9 +104,9 @@ def fig_sweep():
             ax.set_xscale("log")
             ax.set_yscale("log")
             ax.axhline(0.2, color="#999999", lw=0.8, ls=":")
-            ax.set_title(f"K/n = {de:g}")
-            ax.set_xlabel("s / s_theory (log)")
-        np.atleast_1d(axes)[0].set_ylabel("mean relative error |Y-K|/K (log)")
+            ax.set_title(f"$K/n = {de:g}$")
+            ax.set_xlabel(f"$s/{STH}$ (log)")
+        np.atleast_1d(axes)[0].set_ylabel(r"mean relative error $|\widehat{K}-K|/K$ (log)")
         np.atleast_1d(axes)[-1].legend(loc="lower left", frameon=False)
         _save(fig, f"sweep_error_n{n:.0e}".replace("+", ""))
 
@@ -113,26 +123,27 @@ def fig_machines():
         _variant_lines(ax, d, "z", "rel_bias")
         ax.axhline(0, color="#555555", lw=0.8)
         ax.set_xscale("log", base=2)
-        ax.set_title(f"s = {int(d['s'].iloc[0])} ({r:g} x s_theory)")
-        ax.set_ylabel("relative bias  E[Y]/K - 1")
+        ax.set_title(f"{fmt_ratio(r)} ({int(d['s'].iloc[0]):,} bits)")
+        ax.set_ylabel(r"relative bias $E[\widehat{K}]/K - 1$")
         ax = axes[1, j]
         d = d.assign(size_ratio=d["sample_mean"] / d["s"])
         _variant_lines(ax, d, "z", "size_ratio")
         ax.axhline(1, color="#555555", lw=0.8)
         ax.set_xscale("log", base=2)
         ax.set_yscale("log")
-        ax.set_xlabel("number of machines z (log2)")
-        ax.set_ylabel("mean realised sample / s (log)")
+        ax.set_xlabel("number of machines $z$ (log scale)")
+        ax.set_ylabel("realised sample size / target $s$ (log)")
     axes[0, -1].legend(frameon=False, fontsize=7)
-    fig.suptitle("Undersampling as the number of machines grows (n = 1e6, K/n = 0.11)")
+    fig.suptitle("Does splitting the sample over more machines bias the estimate? "
+                 "($n = 10^6$, $K/n = 0.11$, 200 trials)")
     _save(fig, "machines_bias")
 
     fig, axes = plt.subplots(1, len(ratios), figsize=(3.6 * len(ratios), 3.0), sharey=True)
     for ax, r in zip(np.atleast_1d(axes), ratios):
         _variant_lines(ax, df[df["ratio"] == r], "z", "success_rate", "success_ci_lo", "success_ci_hi")
         ax.set_xscale("log", base=2)
-        ax.set_xlabel("number of machines z (log2)")
-        ax.set_title(f"{r:g} x s_theory")
+        ax.set_xlabel("number of machines $z$ (log scale)")
+        ax.set_title(fmt_ratio(r))
     np.atleast_1d(axes)[0].set_ylabel("success rate")
     np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=7)
     _save(fig, "machines_success")
@@ -152,18 +163,19 @@ def fig_undersampling_hist():
     rel = b["sample_size"] / b["s"]
     lim = max(abs(rel - 1).max(), 1e-3) * 1.15
     edges = np.linspace(1 - lim, 1 + lim, 31)
-    ax.hist(rel, bins=edges, color=VCOL["bern_ht"], label="bern_ht (Alg. 2): |A| ~ Bin(n, s/n)",
+    ax.hist(rel, bins=edges, color=VCOL["bern_ht"], label="bern_ht (Algorithm 2 as written)",
             edgecolor="white", linewidth=0.5)
     # exact-s variants all sit at exactly 1: draw as a single reference line, not a 200-trial spike
-    ax.axvline(1, color=VCOL["exact_wr"], lw=2.0, label="exact_wr: |A| = s in every trial")
+    ax.axvline(1, color=VCOL["exact_wr"], lw=2.0, label="exact_wr: exactly $s$ in every trial")
     sd = np.sqrt(b["s"].iloc[0] * (1 - b["s"].iloc[0] / b["n"].iloc[0])) / b["s"].iloc[0]
     xs = np.linspace(1 - lim, 1 + lim, 200)
     ax.plot(xs, len(rel) * (edges[1] - edges[0]) * np.exp(-0.5 * ((xs - 1) / sd) ** 2) / (sd * np.sqrt(2 * np.pi)),
-            color=TEXT, lw=1.0, ls="--", label="normal approx. of Bin(n, s/n)")
+            color=TEXT, lw=1.0, ls="--", label="theory: normal approximation")
     short = (rel < 1).mean()
-    ax.set_xlabel("realised sample size |A| / s")
+    ax.set_xlabel("realised sample size $|A|$ / target $s$")
     ax.set_ylabel("trials")
-    ax.set_title(f"|A| < s in {short:.0%} of trials (n = 1e6, K/n = {b['K'].iloc[0] / b['n'].iloc[0]:g}, 200 trials)")
+    ax.set_title(f"Sample smaller than $s$ in {short:.0%} of trials "
+                 f"($n = 10^6$, $K/n = {b['K'].iloc[0] / b['n'].iloc[0]:g}$, 200 trials)")
     ax.legend(frameon=False, fontsize=7, loc="upper left")
     _save(fig, "undersampling_hist")
 
@@ -186,12 +198,12 @@ def fig_main():
         cap = d[d["s_capped"]]["n"]
         if len(cap):
             ax.axvspan(d["n"].min() * 0.8, cap.max() * 1.2, color="#eeeeee", zorder=0)
-        ax.set_title(f"K/n = {de:g}")
-        ax.set_xlabel("input size n (log)")
+        ax.set_title(f"$K/n = {de:g}$")
+        ax.set_xlabel("input size $n$ (log)")
     np.atleast_1d(axes)[0].set_ylabel("mean relative error (log)")
     np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=7)
-    fig.suptitle("Error at s = s_theory vs n (grey: s_theory >= n, s capped at n; "
-                 "Bernoulli variants exact there, not drawn)")
+    fig.suptitle(f"Does the error grow with $n$? Mean relative error at the theoretical sample size $s = {STH}$ "
+                 f"(grey: ${STH} \\geq n$)")
     _save(fig, "main_error_vs_n")
 
 
@@ -202,15 +214,20 @@ def fig_density():
     ratios = sorted(df["ratio"].unique())
     fig, axes = plt.subplots(1, len(ratios), figsize=(3.8 * len(ratios), 3.0), sharey=True)
     for ax, r in zip(np.atleast_1d(axes), ratios):
-        _variant_lines(ax, df[df["ratio"] == r], "density", "success_rate", "success_ci_lo", "success_ci_hi")
+        d = df[df["ratio"] == r]
+        _variant_lines(ax, d, "density", "success_rate", "success_ci_lo", "success_ci_hi")
+        th = d[d["variant"] == "exact_wr"].sort_values("density")
+        ax.plot(th["density"], th["theory_success"], color="#555555", ls="--", lw=1, label="exact binomial prediction")
         ax.axvline(0.1, color="#555555", lw=0.8, ls="--")
         ax.text(0.1, 0.02, " promise t", color="#555555", fontsize=7,
                 transform=ax.get_xaxis_transform())
         ax.set_xscale("log")
-        ax.set_xlabel("true density K/n (log)")
-        ax.set_title(f"s = {r:g} x s_theory")
+        ax.set_xlabel("true density $K/n$ (log)")
+        ax.set_title(fmt_ratio(r))
     np.atleast_1d(axes)[0].set_ylabel("success rate")
     np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=7)
+    fig.suptitle("What happens below the promise? Success rate against the true density "
+                 "($t = 0.1$, $n = 10^6$, 200 trials)")
     _save(fig, "density_success")
 
 
@@ -230,8 +247,8 @@ def fig_layout():
             ax.bar(x + (i - len(est.VARIANTS) / 2 + 0.5) * w, vals, w * 0.9, color=VCOL[v], label=v)
         ax.axhline(0, color="#555555", lw=0.8)
         ax.set_xticks(x, cases)
-        ax.set_ylabel("relative bias E[Y]/K - 1")
-        ax.set_title(f"Effect of data placement, z = {z}, K/n = {d['density'].iloc[0]:g}, s = s_theory")
+        ax.set_ylabel(r"relative bias $E[\widehat{K}]/K - 1$")
+        ax.set_title(f"Effect of data placement, $z = {z}$, $K/n = {d['density'].iloc[0]:g}$, $s = {STH}$")
         ax.legend(frameon=False, fontsize=6.5, ncol=2)
         _save(fig, f"layout_bias_z{z}")
 
@@ -271,8 +288,8 @@ def fig_performance():
                 ax.set_yscale("log")
             ax.set_xscale("log", base=2)
             ax.set_xticks(sorted(d["cores"].unique()), [str(c) for c in sorted(d["cores"].unique())])
-            ax.set_title(f"n = {fmt_n(n)}")
-            ax.set_xlabel("Spark local cores p")
+            ax.set_title(f"$n =$ {fmt_n(n)}")
+            ax.set_xlabel("Spark cores $p$")
         np.atleast_1d(axes)[0].set_ylabel(ylab)
         np.atleast_1d(axes)[-1].legend(frameon=False, fontsize=6.5)
         _save(fig, name)
@@ -294,7 +311,7 @@ def fig_performance():
             left += vals
         ax.set_yticks(y, d["algo"])
         ax.set_xlabel("median seconds per execution")
-        ax.set_title(f"Where the time goes, n = {fmt_n(nmax)}, p = {cmax}")
+        ax.set_title(f"Where the time goes, $n =$ {fmt_n(nmax)}, $p = {cmax}$")
         ax.legend(frameon=False, fontsize=7)
         _save(fig, "phase_breakdown")
 
@@ -307,9 +324,9 @@ def fig_performance():
             ax.plot(dd["n"], dd["shuffle_write_bytes"], color=_algo_color(a), marker=MARKERS[i % 8], label=a)
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xlabel("input size n (log)")
-        ax.set_ylabel("shuffle bytes to coordinator (log)")
-        ax.set_title("Communication per execution (z = 8)")
+        ax.set_xlabel("input size $n$ (log)")
+        ax.set_ylabel("bytes sent to coordinator (log)")
+        ax.set_title("Communication per execution ($z = 8$)")
         ax.legend(frameon=False, fontsize=6.5)
         _save(fig, "communication_bytes")
 
@@ -321,9 +338,9 @@ def fig_performance():
             ax.plot(dd["z"], dd["total_s"], color=_algo_color(a), marker=MARKERS[i % 8], label=a)
         ax.set_xscale("log", base=2)
         ax.set_yscale("log")
-        ax.set_xlabel("partitions (machines) z (log2)")
+        ax.set_xlabel("partitions (machines) $z$ (log scale)")
         ax.set_ylabel("median wall time (s, log)")
-        ax.set_title(f"Partition count, n = 1e8, p = {parts['cores'].max()}")
+        ax.set_title(f"Partition count, $n = 10^8$, $p = {parts['cores'].max()}$")
         ax.legend(frameon=False, fontsize=6.5)
         _save(fig, "partitions_time")
 
@@ -335,7 +352,7 @@ def fig_performance():
             ax.plot(dd["cores"], dd["total_s"], color=_algo_color(a), marker=MARKERS[i % 8], label=a)
         ax.set_xscale("log", base=2)
         ax.set_yscale("log")
-        ax.set_xlabel("cores p (n = 2.5e7 p)")
+        ax.set_xlabel("cores $p$ (25 million input bits per core)")
         ax.set_ylabel("median wall time (s, log)")
         ax.set_title("Weak scaling (flat = ideal)")
         ax.legend(frameon=False, fontsize=6.5)
